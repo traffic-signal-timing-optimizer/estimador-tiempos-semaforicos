@@ -55,6 +55,11 @@ __all__ = [
 # Lo único que esta versión sabe medir (D5). Otra política se rechaza: no se inventa su regla.
 COHORT_POLICY = "requested_depart_in_measurement_window"
 CENSORING_POLICY = "complete_cohort_or_no_label"
+# Reglas de selección aprobadas y programadas que un protocolo puede declarar como censura
+# alternativa (``approved_alternative``): los identificadores de ``referencias/selection.py``. La
+# medición de la cohorte es la misma (sin media completa solo hay cota inferior); la regla decide
+# qué semillas cuentan.
+ALTERNATIVE_CENSORING_RULES = frozenset({"selection-1.1.0"})
 DelayStatus = Literal["complete", "censored", "empty"]
 DelaySource = Literal["sumo", "schedule"]
 
@@ -134,13 +139,23 @@ def require_supported(protocol: Protocol) -> None:
             f"se admite {COHORT_POLICY!r}",
             "cohort_policy",
         )
-    if protocol.censoring_policy != CENSORING_POLICY:
+    if protocol.censoring_policy == CENSORING_POLICY:
+        return
+    if protocol.censoring_policy == "approved_alternative":
+        if protocol.alternate_censoring_rule in ALTERNATIVE_CENSORING_RULES:
+            return
         raise EvaluacionError(
             ErrorCode.INPUT_SCHEMA,
-            f"la censura {shown(protocol.censoring_policy)!r} no está admitida; se admite "
-            f"{CENSORING_POLICY!r} (otra regla debe aprobarse y programarse antes)",
-            "censoring_policy",
+            f"la regla de censura {shown(protocol.alternate_censoring_rule)!r} no está programada; "
+            f"se admiten {sorted(ALTERNATIVE_CENSORING_RULES)} (otra regla debe aprobarse y "
+            "programarse antes)",
+            "alternate_censoring_rule",
         )
+    raise EvaluacionError(
+        ErrorCode.INPUT_SCHEMA,
+        f"la censura {shown(protocol.censoring_policy)!r} no está admitida",
+        "censoring_policy",
+    )
 
 
 def _measured(trip: Trip, name: str, vehicle_id: str) -> float:

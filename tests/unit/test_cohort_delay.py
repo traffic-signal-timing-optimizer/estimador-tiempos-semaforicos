@@ -314,7 +314,7 @@ def test_another_population_is_not_supported() -> None:
     assert raised.value.field == "cohort_policy"
 
 
-def test_an_alternative_censoring_rule_is_not_supported_yet() -> None:
+def test_an_alternative_censoring_rule_that_is_not_programmed_is_not_supported() -> None:
     protocol = parse_protocol(
         fixture_protocol(
             censoring_policy="approved_alternative", alternate_censoring_rule="penalizar"
@@ -322,7 +322,7 @@ def test_an_alternative_censoring_rule_is_not_supported_yet() -> None:
     )
     with pytest.raises(EvaluacionError, match="censura") as raised:
         require_supported(protocol)
-    assert raised.value.field == "censoring_policy"
+    assert raised.value.field == "alternate_censoring_rule"
 
 
 # --- propiedades -----------------------------------------------------------------------------

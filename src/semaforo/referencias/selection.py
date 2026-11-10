@@ -107,14 +107,17 @@ class IncidentPolicy:
     """Qué se hace con una semilla que tuvo incidentes (DEC06).
 
     ``rule`` es el texto y la versión de la regla: entra en la identidad de la búsqueda, así que
-    dos políticas distintas nunca comparten bitácora. Con ``tolerant`` en falso, cualquier
-    incidente descarta la semilla (regla estricta). Con ``tolerant`` en verdadero se clasifica la
-    semilla: incidente aislado si no pasa de ``isolated_max_teleports`` teletransportes ni de
+    dos políticas distintas nunca comparten bitácora. ``rule_id`` es su identificador corto
+    (``selection-1.1.0``): es lo que un protocolo declara como censura alternativa aprobada.
+    Con ``tolerant`` en falso, cualquier incidente descarta la semilla (regla estricta). Con
+    ``tolerant`` en verdadero se clasifica la semilla: incidente aislado si no pasa de
+    ``isolated_max_teleports`` teletransportes ni de
     ``isolated_max_collisions`` choques en toda la red y deja sin terminar a lo sumo
     ``isolated_max_unfinished_share`` de la cohorte; colapso si pasa. ``max_collapsed_search`` y
     ``max_collapsed_finalists`` son los colapsos que tolera un candidato en cada etapa.
     """
 
+    rule_id: str
     rule: str
     tolerant: bool
     isolated_max_teleports: int
@@ -129,11 +132,11 @@ class IncidentPolicy:
 
 
 # La regla del piloto de DEV14: sin tolerancia alguna.
-STRICT_POLICY = IncidentPolicy(SELECTION_RULE, False, 0, 0, 0.0, 0, 0)
+STRICT_POLICY = IncidentPolicy("selection-1.0.0", SELECTION_RULE, False, 0, 0, 0.0, 0, 0)
 # La regla C de DEC06. La búsqueda tiene 3 semillas y la reevaluación 13: «a lo sumo 1 colapso en
 # 13 semillas» se aplica como 1 en los finalistas y ninguno en la búsqueda (valor de la búsqueda
 # pendiente de confirmar por el PO).
-RULE_C_POLICY = IncidentPolicy(RULE_C_SELECTION_RULE, True, 1, 1, 0.01, 0, 1)
+RULE_C_POLICY = IncidentPolicy("selection-1.1.0", RULE_C_SELECTION_RULE, True, 1, 1, 0.01, 0, 1)
 
 
 def policy_for_rule(rule: str) -> IncidentPolicy:

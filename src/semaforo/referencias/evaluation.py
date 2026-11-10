@@ -44,7 +44,7 @@ from semaforo.dominio.case import Case, canonical_sha256
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.dominio.protocol import Protocol
 from semaforo.dominio.scenario import Scenario
-from semaforo.evaluacion.cohort import require_supported
+from semaforo.evaluacion.cohort import CENSORING_POLICY, require_supported
 from semaforo.evaluacion.run_metrics import evaluate_run
 from semaforo.referencias.errors import ReferenciasError
 from semaforo.referencias.search import SEARCH_VERSION, Candidate, CandidateSet
@@ -234,6 +234,19 @@ def identity_digest(identity: Mapping[str, object]) -> str:
     return hashlib.sha256(_canonical(dict(identity)).encode("utf-8")).hexdigest()[:16]
 
 
+def _declares_policy(policy: IncidentPolicy, protocol: Protocol) -> bool:
+    """El protocolo dice la misma regla de selección que usa la búsqueda: la estricta con la
+    censura de cohorte completa, y la regla C como censura alternativa aprobada, con su
+    identificador.
+    """
+    if policy.tolerant:
+        return (
+            protocol.censoring_policy == "approved_alternative"
+            and protocol.alternate_censoring_rule == policy.rule_id
+        )
+    return protocol.censoring_policy == CENSORING_POLICY
+
+
 def _check_consistent(setup: SearchSetup, candidates: CandidateSet) -> None:
     """Los candidatos son de este escenario y se generaron con lo que dice el protocolo."""
     protocol = setup.protocol
@@ -247,6 +260,8 @@ def _check_consistent(setup: SearchSetup, candidates: CandidateSet) -> None:
         problems.append("el límite de intentos de los candidatos no es el del protocolo")
     if candidates.seed != protocol.seeds.search[0]:
         problems.append("la semilla de la muestra no es la primera de búsqueda del protocolo")
+    if protocol.purpose == "main_experiment" and not _declares_policy(setup.policy, protocol):
+        problems.append("el protocolo principal no declara la regla de selección de la búsqueda")
     if problems:
         raise ReferenciasError(ErrorCode.INPUT_SCHEMA, "; ".join(problems), "candidates")
 

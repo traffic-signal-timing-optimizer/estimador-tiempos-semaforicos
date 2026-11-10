@@ -244,11 +244,13 @@ def test_candidates_that_do_not_match_the_protocol_are_rejected(
     assert not search.journal.exists()
 
 
-def test_a_protocol_with_another_censoring_is_rejected(search: Search) -> None:
+def test_a_protocol_with_a_censoring_rule_that_is_not_programmed_is_rejected(
+    search: Search,
+) -> None:
     rules = search.setup.protocol.model_copy(update={"censoring_policy": "approved_alternative"})
     with pytest.raises(DomainError) as caught:
         run_search(replace(search.setup, protocol=rules), search.candidates, search.journal)
-    assert caught.value.field == "censoring_policy"
+    assert caught.value.field == "alternate_censoring_rule"
 
 
 def test_the_memory_gate_waits_below_the_minimum() -> None:
