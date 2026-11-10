@@ -234,8 +234,20 @@ def _rebuild() -> Architecture:
             "riesgo",
         ),
         Box("aprueba", ("El PO aprueba", "las tres huellas (D11)"), 138, 30, 26, 8, "persona"),
-        Box("P6", ("P6", "seguridad y cegado", "en bases desechables"), 6, 50, 24, 9),
-        Box("P7b", ("P7", "se repite: la candidata", "tiene lo aprobado"), 44, 50, 26, 9),
+        Box(
+            "P6",
+            (
+                "P6: solo se declara",
+                "las pruebas de seguridad y cegado",
+                "se hicieron antes, en una base desechable",
+            ),
+            6,
+            50,
+            32,
+            9,
+            "persona",
+        ),
+        Box("P7b", ("P7", "se repite: la candidata", "tiene lo aprobado"), 46, 50, 26, 9),
         Box("P8", ("P8", "cambio de nombre", "(sin conexiones)"), 84, 50, 24, 9),
         Box("P9", ("P9", "verifica las tres", "huellas en la nueva"), 122, 50, 24, 9),
         Box(
@@ -553,6 +565,18 @@ def _infrastructure() -> Architecture:
             "externo",
         ),
         Box("datos", ("Proyecto y datos/", "archivos con huella: 3 GB"), 12, 50, 34, 9, "dato"),
+        Box(
+            "git",
+            (
+                "Repositorio git (la carpeta del proyecto)",
+                "solo código, actas y huellas",
+                "datos/ no se sube",
+            ),
+            106,
+            31,
+            36,
+            9,
+        ),
         Box("pgdata", ("D:\\pgdata\\semaforo", "espacio de tablas: 149 MB"), 62, 50, 36, 9, "dato"),
         Box("resp", ("D:\\respaldos\\semaforo", "pg_dump, ficha y huella"), 106, 50, 38, 9, "dato"),
         Box(
@@ -587,7 +611,7 @@ def _infrastructure() -> Architecture:
         Link("pg", "pgdata"),
         Link("pg", "resp", "pg_dump"),
         Link("datos", "edge", "panel"),
-        Link("datos", "publico", "git, a pedido", dashed=True),
+        Link("git", "publico", "git push, a pedido", dashed=True),
         Link("datos", "privado", dashed=True),
         Link("datos", "nube", dashed=True),
     )

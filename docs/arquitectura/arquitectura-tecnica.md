@@ -88,7 +88,7 @@ La búsqueda y los comparadores aún no tienen comando: corren con guiones de `s
 - **Preparar:** crea la candidata con otro nombre y la valida. Si falla una puerta, se borra la candidata.
 - **Aprobación:** el PO aprueba tres huellas: versión del esquema, contenido y reglas.
 - **Cambiar:** intercambia los nombres (P8) y verifica (P9). Si algo falla, cada base vuelve a su nombre. La anterior nunca se borra sola.
-- **P6** corre en bases desechables, porque inserta datos de prueba y la base real es de solo agregar.
+- **P6** no se ejecuta dentro de `bd reconstruir`: las pruebas de seguridad y cegado se corren antes en una base desechable, porque insertan datos de prueba y la base real es de solo agregar. El cambio solo exige que quien lo ejecuta las **declare** aprobadas.
 
 **Pendiente:** dos pruebas de esta parte fallan a veces (3 de 20 corridas, acta de F6). Las tres veces la operación se detuvo en P8, antes de cambiar nada. La causa no se encontró. El PO lo aceptó como pendiente; se resuelve antes del próximo cambio real de base.
 
