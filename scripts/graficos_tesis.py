@@ -633,7 +633,7 @@ def particiones() -> Spec:
             3,
             68,
             94,
-            "Sin el hito de apertura, ninguna consulta del panel ni de desarrollo devuelve datos de prueba, y el orden de los hitos lo valida la propia base. Las semillas de búsqueda, de finalistas y finales son conjuntos disjuntos.",
+            "Sin el hito de apertura, los roles de lectura y de panel no reciben datos de prueba (el de carga sí los ve), y el orden de los hitos lo valida la propia base. Las semillas de búsqueda, de finalistas y finales son conjuntos disjuntos.",
             kind="regla",
         ),
     ]

@@ -187,7 +187,7 @@ Unas 35 tablas en ocho áreas. Los nombres y las columnas finales se fijan en F1
 | QA32 | Una carpeta alterada no se carga, y cargar dos veces lo mismo no lo duplica |
 | QA33 | La base coincide con los archivos: mismos conteos y misma demora recalculada en cada corrida |
 | QA34 | Seguridad: el panel no puede modificar nada; la base rechaza cambios y borrados de la evidencia; no hay contraseñas en el repositorio; solo acepta conexiones desde la laptop; un texto con código malicioso se muestra como texto |
-| QA35 | Cegado: antes de la apertura, ninguna consulta del panel ni de desarrollo devuelve datos de prueba |
+| QA35 | Cegado: antes de la apertura, los roles de lectura y de panel no reciben datos de prueba (el rol de carga los ve; se complementa con el control de archivos reservados) |
 | QA36 | Borrar y regenerar la base da la misma huella, y el respaldo se restaura |
 | QA37 | Revisión manual: una persona no técnica entiende el panel |
 
