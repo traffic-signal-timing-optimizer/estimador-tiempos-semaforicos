@@ -38,6 +38,7 @@ from semaforo.referencias.evaluation import (
 )
 from semaforo.referencias.evidence import EvidenceReport, reexpress_identity, verify_search_evidence
 from semaforo.referencias.label import publish_label, read_label
+from semaforo.referencias.selection import RULE_C_POLICY, RULE_C_SELECTION_RULE
 from semaforo.simulacion.prepare import PreparationRequest, publish_inputs
 from semaforo.simulacion.run_inputs import verify_inputs
 from semaforo.simulacion.runner import RunLimits
@@ -840,3 +841,47 @@ def test_the_evidence_notices_a_trace_whose_identity_does_not_give_the_label_ids
         scenario=search.setup.scenario,
     )
     assert any("no salen de su identidad" in problem for problem in report.problems)
+
+
+# --- la regla C con SUMO real (DEC06) ----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def finished_rule_c(tmp_path_factory: pytest.TempPathFactory) -> tuple[Search, SearchOutcome]:
+    search = search_in(tmp_path_factory.mktemp("regla-c"), policy=RULE_C_POLICY)
+    return search, run(search)
+
+
+def test_a_search_with_the_rule_c_runs_and_classifies_every_seed(
+    finished_rule_c: tuple[Search, SearchOutcome],
+) -> None:
+    _, outcome = finished_rule_c
+    assert outcome.selection is not None
+    assert outcome.selection.status == "reference"
+    assert outcome.selection.rule == RULE_C_SELECTION_RULE
+    assert outcome.identity["selection_rule"] == RULE_C_SELECTION_RULE
+    seeds = [
+        o for score in (*outcome.search_scores, *outcome.finalist_scores) for o in score.outcomes
+    ]
+    assert len(seeds) == 12
+    # La red de demostración no se satura: todas las semillas son limpias.
+    assert {o.incident_class for o in seeds} == {"clean"}
+
+
+def test_the_evidence_of_a_search_with_the_rule_c_checks_out_and_recomputes_the_classes(
+    finished_rule_c: tuple[Search, SearchOutcome], tmp_path: Path
+) -> None:
+    search, outcome = finished_rule_c
+    report = evidence(search, outcome, tmp_path, recompute=True)
+    assert report.ok, report.problems
+    assert report.recomputed == 12
+    assert report.stored_ids_match is True
+    assert report.expected_search_run_id == report.search_run_id
+
+
+def test_the_rule_c_gives_other_identifiers_than_the_strict_rule_for_the_same_search(
+    finished: tuple[Search, SearchOutcome], finished_rule_c: tuple[Search, SearchOutcome]
+) -> None:
+    _, strict = finished
+    _, tolerant = finished_rule_c
+    assert identity_digest(strict.identity) != identity_digest(tolerant.identity)

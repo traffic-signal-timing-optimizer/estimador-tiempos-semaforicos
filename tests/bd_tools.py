@@ -24,7 +24,7 @@ from semaforo.evaluacion.run_metrics import RunMetrics, evaluate_run
 from semaforo.referencias.evaluation import SearchOutcome, SearchSetup, search_identity
 from semaforo.referencias.label import publish_label
 from semaforo.referencias.search import generate_candidates
-from semaforo.referencias.selection import score_candidate, seed_outcome, select
+from semaforo.referencias.selection import STRICT_POLICY, score_candidate, seed_outcome, select
 from semaforo.simulacion.prepare import publish_inputs
 from semaforo.simulacion.run_inputs import run_inputs
 from semaforo.trazabilidad.fs import make_read_only
@@ -94,6 +94,7 @@ def loadable_workspace(tmp_path: Path, sumo: Path) -> Loadable:
         inputs_root=workspace / "derivados" / "entradas",
         runs_root=runs_root,
         sumo_options={},
+        policy=STRICT_POLICY,
     )
     candidates = generate_candidates(
         prepare(case),

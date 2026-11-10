@@ -25,6 +25,8 @@ from semaforo.referencias.evaluation import (
 )
 from semaforo.referencias.search import CandidateSet, generate_candidates
 from semaforo.referencias.selection import (
+    STRICT_POLICY,
+    IncidentPolicy,
     SeedOutcome,
     failed_seed,
     score_candidate,
@@ -59,7 +61,9 @@ class Search:
 
 
 def search_in(
-    root: Path, scenario_change: Callable[[dict[str, Any]], None] | None = None
+    root: Path,
+    scenario_change: Callable[[dict[str, Any]], None] | None = None,
+    policy: IncidentPolicy = STRICT_POLICY,
 ) -> Search:
     request = request_for(root, scenario_change=scenario_change)
     case = request.case
@@ -76,6 +80,7 @@ def search_in(
         inputs_root=root / "entradas",
         runs_root=root / "ejecuciones",
         sumo_options={},
+        policy=policy,
     )
     candidates = generate_candidates(
         prepare(case),
@@ -182,3 +187,83 @@ def outcome_for(
 
 def reference_outcome(search: Search) -> SearchOutcome:
     return outcome_for(search, search_clean=True, finalists_clean=True)
+
+
+def incident_metrics(  # noqa: PLR0913  (cada argumento cambia una cifra de la corrida)
+    seed: int,
+    delay: float = 100.0,
+    *,
+    teleports: int = 0,
+    collisions: int = 0,
+    status: str = "complete",
+    finished: int = 1000,
+    lower_bound: float | None = None,
+) -> RunMetrics:
+    """Cifras de una corrida con incidentes, para la regla C: 1 000 vehículos pedidos."""
+    total = DelaySummary.model_construct(
+        status=status,
+        requested=1000,
+        finished=finished,
+        mean_delay_s=delay if status == "complete" else None,
+        lower_bound_mean_delay_s=lower_bound,
+    )
+    zone = ZoneMetrics.model_construct(
+        queue=QueueSummary.model_construct(status="complete", mean_vehicles=5.0),
+        stops=StopsSummary.model_construct(mean_stops=1.0, lower_bound_mean_stops=None),
+    )
+    return RunMetrics.model_construct(
+        run_id=f"run-{seed}",
+        sumo_seed=seed,
+        cohort=CohortDelay.model_construct(total=total),
+        zone=zone,
+        teleports_total=teleports,
+        collisions=collisions,
+    )
+
+
+def rule_c_outcome(search: Search) -> SearchOutcome:
+    """Búsqueda terminada con la regla C sobre el primer candidato: en la búsqueda una semilla
+    limpia y una con un incidente aislado; al reevaluarlo, una limpia y un colapso.
+    """
+    policy = search.setup.policy
+    candidate = search.candidates.candidates[0]
+    vector = tuple(candidate.ticks.values())
+    search_metrics = [
+        incident_metrics(SEARCH_SEEDS[0], 90.0),
+        incident_metrics(SEARCH_SEEDS[1], 110.0, teleports=1, collisions=1),
+    ]
+    finalist_metrics = [
+        incident_metrics(FINALIST_SEEDS[0], 100.0),
+        incident_metrics(
+            FINALIST_SEEDS[1], status="censored", finished=900, lower_bound=300.0, teleports=20
+        ),
+    ]
+    search_score = score_candidate(
+        candidate.candidate_id,
+        vector,
+        "search",
+        SEARCH_SEEDS,
+        [seed_outcome(m.sumo_seed, m, policy) for m in search_metrics],
+        policy=policy,
+    )
+    finalist_score = score_candidate(
+        candidate.candidate_id,
+        vector,
+        "finalists",
+        FINALIST_SEEDS,
+        [seed_outcome(m.sumo_seed, m, policy) for m in finalist_metrics],
+        policy=policy,
+    )
+    rules = search.setup.protocol
+    selection = select(
+        [search_score], [finalist_score], rules.finalist_count, rules.tie_epsilon_s, policy
+    )
+    return SearchOutcome(
+        identity=search_identity(search.setup, search.candidates, SUMO_VERSION),
+        candidates=search.candidates,
+        search_scores=(search_score,),
+        finalist_scores=(finalist_score,),
+        selection=selection,
+        simulation_count=len(SEARCH_SEEDS) + len(FINALIST_SEEDS),
+        interrupted=False,
+    )

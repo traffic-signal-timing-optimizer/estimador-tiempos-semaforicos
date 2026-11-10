@@ -199,11 +199,19 @@ def _label(setup: SearchSetup, outcome: SearchOutcome, selection: Selection, dig
 def _stage_coverage(
     scores: Sequence[CandidateScore], ineligible: Mapping[str, int]
 ) -> dict[str, object]:
-    return {
+    data: dict[str, object] = {
         "evaluated": len(scores),
         "eligible": sum(1 for score in scores if score.eligible),
         "ineligible": dict(ineligible),
     }
+    # Con la regla C: cuántas semillas de la etapa fueron limpias, incidentes aislados o colapsos.
+    classes: dict[str, int] = {}
+    for score in scores:
+        for name, count in score.incident_classes.items():
+            classes[name] = classes.get(name, 0) + count
+    if classes:
+        data["seeds_by_class"] = dict(sorted(classes.items()))
+    return data
 
 
 def _coverage(outcome: SearchOutcome, selection: Selection) -> dict[str, object]:

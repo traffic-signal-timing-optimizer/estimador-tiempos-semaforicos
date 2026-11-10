@@ -49,8 +49,9 @@ from semaforo.evaluacion.run_metrics import evaluate_run
 from semaforo.referencias.errors import ReferenciasError
 from semaforo.referencias.search import SEARCH_VERSION, Candidate, CandidateSet
 from semaforo.referencias.selection import (
-    SELECTION_RULE,
     CandidateScore,
+    IncidentClass,
+    IncidentPolicy,
     SeedOutcome,
     SeedProblem,
     Selection,
@@ -103,7 +104,12 @@ _NEWLINE = bytes([10])
 
 @dataclass(frozen=True)
 class SearchSetup:
-    """Lo fijo de una búsqueda: el caso, el escenario, el protocolo y dónde se publica todo."""
+    """Lo fijo de una búsqueda: el caso, el escenario, el protocolo y dónde se publica todo.
+
+    ``policy`` es la regla de selección (qué se hace con las semillas que tuvieron incidentes):
+    no tiene valor por omisión para que cada búsqueda diga cuál usa. Su texto entra en la
+    identidad de la búsqueda.
+    """
 
     case: Case
     case_dir: Path
@@ -116,6 +122,7 @@ class SearchSetup:
     inputs_root: Path
     runs_root: Path
     sumo_options: Mapping[str, float | bool]
+    policy: IncidentPolicy
     sumo: Path | None = None
     limits: RunLimits | None = None
 
@@ -199,7 +206,7 @@ def search_identity(
     return {
         "journal_version": JOURNAL_VERSION,
         "search_version": SEARCH_VERSION,
-        "selection_rule": SELECTION_RULE,
+        "selection_rule": setup.policy.rule,
         "case_id": setup.case.case_id,
         "case_version": setup.case.case_version,
         "scenario_id": setup.scenario.scenario_id,
@@ -281,6 +288,10 @@ class _Outcome(BaseModel):
         ]
     ]
     message: str | None
+    # Solo los traen los resultados de la regla C; los de la regla estricta no.
+    incident_class: IncidentClass | None = None
+    unfinished_share: float | None = None
+    delay_is_lower_bound: bool = False
 
 
 def _bad_journal(message: str) -> ReferenciasError:
@@ -328,6 +339,9 @@ def _outcome_of(record: _Record) -> SeedOutcome:
         collisions=data.collisions,
         problems=problems,
         message=data.message,
+        incident_class=data.incident_class,
+        unfinished_share=data.unfinished_share,
+        delay_is_lower_bound=data.delay_is_lower_bound,
     )
 
 
@@ -577,7 +591,7 @@ def _evaluate_seed(
         return failed_seed(
             seed, manifest.run_id, manifest.status, "evaluation_failed", error.message
         )
-    return seed_outcome(seed, metrics)
+    return seed_outcome(seed, metrics, setup.policy)
 
 
 @dataclass(frozen=True)
@@ -643,7 +657,11 @@ def _vector(candidate: Candidate) -> tuple[int, ...]:
 
 
 def _scores(
-    stage: Stage, candidates: Sequence[Candidate], seeds: Sequence[int], state: _State
+    stage: Stage,
+    candidates: Sequence[Candidate],
+    seeds: Sequence[int],
+    state: _State,
+    policy: IncidentPolicy,
 ) -> tuple[CandidateScore, ...]:
     return tuple(
         score_candidate(
@@ -656,6 +674,7 @@ def _scores(
                 for seed in seeds
                 if (stage, candidate.candidate_id, seed) in state.outcomes
             ),
+            policy=policy,
         )
         for candidate in candidates
     )
@@ -685,7 +704,7 @@ def _stage(  # noqa: PLR0913  (cada argumento es una pieza distinta de la etapa)
         if (stage, candidate.candidate_id, seed) not in state.outcomes
     ]
     _run_jobs(setup, jobs, state, execution)
-    return _scores(stage, candidates, seeds, state)
+    return _scores(stage, candidates, seeds, state, setup.policy)
 
 
 def run_search(  # noqa: PLR0913  (los opcionales son de solo palabra clave)
@@ -740,7 +759,11 @@ def run_search(  # noqa: PLR0913  (los opcionales son de solo palabra clave)
         )
     if not stop.is_set():
         selection = select(
-            search_scores, finalist_scores, protocol.finalist_count, protocol.tie_epsilon_s
+            search_scores,
+            finalist_scores,
+            protocol.finalist_count,
+            protocol.tie_epsilon_s,
+            setup.policy,
         )
     return SearchOutcome(
         identity=identity,

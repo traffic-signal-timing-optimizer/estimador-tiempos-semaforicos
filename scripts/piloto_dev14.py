@@ -55,7 +55,8 @@ from semaforo.referencias.evaluation import (  # noqa: E402
     run_search,
 )
 from semaforo.referencias.label import publish_label, read_label  # noqa: E402
-from semaforo.referencias.search import generate_candidates  # noqa: E402
+from semaforo.referencias.search import CandidateSet, generate_candidates  # noqa: E402
+from semaforo.referencias.selection import STRICT_POLICY, IncidentPolicy  # noqa: E402
 from semaforo.simulacion.demand_inputs import (  # noqa: E402
     read_routes,
     read_scenario,
@@ -126,6 +127,60 @@ def git_commit() -> dict[str, object]:
     return {"commit": head, "changes_not_committed": bool(status.strip())}
 
 
+def pilot_search(
+    data_root: Path,
+    workspace: Path,
+    protocol: Protocol,
+    policy: IncidentPolicy,
+    binary: Path,
+) -> tuple[SearchSetup, CandidateSet]:
+    """La búsqueda del piloto: los insumos salen de ``data_root`` y lo que se publique va a
+    ``workspace``. La usan este script y ``reclasificar_piloto.py``.
+    """
+    case_dir = data_root / "casos" / CASE
+    scenarios = data_root / "escenarios" / CASE
+    program = data_root / "derivados" / "programas" / CASE / PILOT_PROGRAM
+    case = read_case(case_dir / "case.json")
+    order = parse_adjust_order(
+        json.loads((case_dir / "orden_de_ajuste.json").read_text(encoding="utf-8"))
+    )
+    scenario = read_scenario(scenarios / f"{SCENARIO}.json", case)
+    setup = SearchSetup(
+        case=case,
+        case_dir=case_dir,
+        network_map=build_network_map(case_dir / "osm.net.xml.gz", case),
+        scenario=scenario,
+        routes=read_routes(scenarios / "rutas.json"),
+        vehicle_types=read_vehicle_types(scenarios / "tipos.json"),
+        protocol=protocol,
+        programs_root=workspace / "derivados" / "programas",
+        inputs_root=workspace / "derivados" / "entradas",
+        runs_root=workspace / "ejecuciones",
+        sumo_options=SUMO_OPTIONS,
+        policy=policy,
+        sumo=binary,
+    )
+    current = {
+        slot["id"]: slot["duration_s"]
+        for slot in json.loads((program / "tramos.json").read_text(encoding="utf-8"))["slots"]
+    }
+    candidates = generate_candidates(
+        prepare(case, order),
+        scenario_id=scenario.scenario_id,
+        budget=protocol.search_budget,
+        attempt_limit=protocol.sampling_attempt_limit,
+        seed=protocol.seeds.search[0],
+        current_plan=current,
+    )
+    return setup, candidates
+
+
+def base_protocol(data_root: Path) -> dict[str, Any]:
+    """El borrador de protocolo de DEV19 sobre el que se arma el del piloto."""
+    path = data_root / "derivados" / "protocolos" / CASE / BASE_PROTOCOL
+    return dict(json.loads(path.read_text("utf-8")))
+
+
 def prepare_output(output: Path, data_root: Path) -> None:
     """Crea la carpeta de salida o reconoce una réplica anterior; si no, se niega."""
     resolved = output.resolve()
@@ -160,44 +215,11 @@ def main() -> int:
     workspace = output / "datos"
     case_dir = data_root / "casos" / CASE
     scenarios = data_root / "escenarios" / CASE
-    program = data_root / "derivados" / "programas" / CASE / PILOT_PROGRAM
-    base = json.loads(
-        (data_root / "derivados" / "protocolos" / CASE / BASE_PROTOCOL).read_text("utf-8")
-    )
-
-    case = read_case(case_dir / "case.json")
-    order = parse_adjust_order(
-        json.loads((case_dir / "orden_de_ajuste.json").read_text(encoding="utf-8"))
-    )
-    protocol = protocol_of(arguments.pequeno, base)
-    scenario = read_scenario(scenarios / f"{SCENARIO}.json", case)
+    protocol = protocol_of(arguments.pequeno, base_protocol(data_root))
     binary = find_sumo()
-    setup = SearchSetup(
-        case=case,
-        case_dir=case_dir,
-        network_map=build_network_map(case_dir / "osm.net.xml.gz", case),
-        scenario=scenario,
-        routes=read_routes(scenarios / "rutas.json"),
-        vehicle_types=read_vehicle_types(scenarios / "tipos.json"),
-        protocol=protocol,
-        programs_root=workspace / "derivados" / "programas",
-        inputs_root=workspace / "derivados" / "entradas",
-        runs_root=workspace / "ejecuciones",
-        sumo_options=SUMO_OPTIONS,
-        sumo=binary,
-    )
-    current = {
-        slot["id"]: slot["duration_s"]
-        for slot in json.loads((program / "tramos.json").read_text(encoding="utf-8"))["slots"]
-    }
-    candidates = generate_candidates(
-        prepare(case, order),
-        scenario_id=scenario.scenario_id,
-        budget=protocol.search_budget,
-        attempt_limit=protocol.sampling_attempt_limit,
-        seed=protocol.seeds.search[0],
-        current_plan=current,
-    )
+    # La réplica repite el piloto original, que se hizo con la regla estricta (selection-1.0.0).
+    setup, candidates = pilot_search(data_root, workspace, protocol, STRICT_POLICY, binary)
+    case, scenario = setup.case, setup.scenario
 
     gate = free_memory_gate(arguments.memoria_minima_mb * MIB, lambda: memory_bytes()[1])
     workers = arguments.procesos or (2 if arguments.pequeno else 4)

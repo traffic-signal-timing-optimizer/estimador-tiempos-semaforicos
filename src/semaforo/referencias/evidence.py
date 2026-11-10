@@ -38,7 +38,7 @@ from semaforo.referencias.evaluation import (
     identity_digest,
 )
 from semaforo.referencias.label import TRACE_FILE, read_label
-from semaforo.referencias.selection import seed_outcome
+from semaforo.referencias.selection import policy_for_rule, seed_outcome
 from semaforo.simulacion.prepare import canonical_json_sha256
 from semaforo.simulacion.run_inputs import verify_inputs
 from semaforo.trazabilidad.fs import read_at_most
@@ -51,7 +51,17 @@ __all__ = ["EvidenceReport", "reexpress_identity", "verify_search_evidence"]
 MAX_TRACE_BYTES = 64 * 1024 * 1024
 MAX_RUN_MANIFEST_BYTES = 16 * 1024 * 1024
 RUN_INPUTS_ARTIFACT = "inputs/manifiesto.json"
-OUTCOME_FIELDS = ("mean_delay_s", "mean_queue_veh", "mean_stops", "teleports", "collisions")
+OUTCOME_FIELDS = (
+    "mean_delay_s",
+    "mean_queue_veh",
+    "mean_stops",
+    "teleports",
+    "collisions",
+    # Solo los traen las búsquedas con la regla C; en las demás ambos lados dan None.
+    "incident_class",
+    "unfinished_share",
+    "delay_is_lower_bound",
+)
 # Lo que debe ser igual en todas las carpetas de entradas. La red va dentro del caso; la demanda,
 # los tiempos y la política de frontera, dentro del escenario; la zona de medición sale del caso y
 # las rutas. Solo las semillas de SUMO cambian de una carpeta a otra.
@@ -227,6 +237,9 @@ def verify_search_evidence(  # noqa: PLR0913, PLR0912, PLR0915  (una comprobaci�
     if not isinstance(found, dict):
         raise _bad("el seguimiento de la etiqueta no trae su identidad", TRACE_FILE)
     identity = cast("dict[str, Any]", found)
+    # La regla con que se hizo la búsqueda sale de su propia identidad: volver a medir las corridas
+    # con otra daría otras cifras.
+    policy = policy_for_rule(str(identity.get("selection_rule", "")))
     records = _journal(journal)
     problems: list[str] = []
     if records[0].get("identity") != identity:
@@ -281,7 +294,7 @@ def verify_search_evidence(  # noqa: PLR0913, PLR0912, PLR0915  (una comprobaci�
                 problems.append(f"no se pudo volver a medir {run_id}: {error.message}")
                 continue
             recomputed += 1
-            different = _compare(outcome, seed_outcome(key[2], metrics).to_json())
+            different = _compare(outcome, seed_outcome(key[2], metrics, policy).to_json())
             if different:
                 problems.append(f"volver a medir {run_id} da otro {', '.join(different)}")
 
