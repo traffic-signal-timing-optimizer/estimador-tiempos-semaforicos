@@ -41,7 +41,14 @@ from semaforo.referencias.label import (
 )
 from semaforo.referencias.label import MANIFEST_FILE as LABEL_MANIFEST
 
-__all__ = ["Trace", "comparators_unit", "read_trace", "search_unit", "trace_runs"]
+__all__ = [
+    "Trace",
+    "comparators_unit",
+    "conflicting_runs",
+    "read_trace",
+    "search_unit",
+    "trace_runs",
+]
 
 
 @dataclass(frozen=True)
@@ -95,6 +102,25 @@ def read_trace(workspace: Path, folder: str) -> Trace:
         coverage=crudo.mapping(crudo.loads(coverage_bytes, COVERAGE_FILE), COVERAGE_FILE),
         files=(manifest, label, trace, coverage),
     )
+
+
+def conflicting_runs(found: Mapping[str, SearchRun], known: Mapping[str, SearchRun]) -> list[str]:
+    """Las corridas que una búsqueda comparte con otras ya leídas pero describe distinto.
+
+    Dos búsquedas pueden usar las mismas corridas (la que reclasifica un piloto con otra regla de
+    selección reutiliza las ya simuladas), siempre que ambas digan lo mismo de cada una: etapa,
+    protocolo, semilla y plan. Si dicen otra cosa, la corrida sería ambigua y no se carga.
+    """
+
+    def same(a: SearchRun, b: SearchRun) -> bool:
+        return (a.stage, a.protocol_id, a.seed, dict(a.durations_s)) == (
+            b.stage,
+            b.protocol_id,
+            b.seed,
+            dict(b.durations_s),
+        )
+
+    return sorted(run for run in found.keys() & known.keys() if not same(found[run], known[run]))
 
 
 # --- la traza --------------------------------------------------------------------------------

@@ -53,6 +53,7 @@ from semaforo.bd.carga.modelo import (
 from semaforo.bd.carga.referencias import (
     Trace,
     comparators_unit,
+    conflicting_runs,
     read_trace,
     search_unit,
     trace_runs,
@@ -690,12 +691,16 @@ def _traces(run: _Run) -> tuple[list[Trace], dict[str, SearchRun]]:
                 )
             )
             continue
-        repeated = sorted(set(found) & set(runs))
-        if repeated:
-            run.tally.note(f"{folder}: corridas que ya usa otra búsqueda ({repeated[0]}…)")
+        conflicting = conflicting_runs(found, runs)
+        if conflicting:
+            run.tally.note(
+                f"{folder}: la corrida {conflicting[0]}… ya la usa otra búsqueda con otra etapa, "
+                "semilla, protocolo o plan"
+            )
             continue
         traces.append(trace)
-        runs.update(found)
+        for run_id, entry in found.items():
+            runs.setdefault(run_id, entry)
     return traces, runs
 
 
