@@ -56,11 +56,11 @@ Además de los resultados, la solución debe demostrar cómo se obtuvieron: que 
 | Dónde | Qué guarda | Estado real |
 |---|---|---|
 | `datos/` | Caso, escenarios, entradas, corridas, métricas, búsquedas, comparadores y reportes | 3 GB. Git no los versiona |
-| Base `semaforo` | Copia verificada de lo anterior | 149 MB: 143 corridas, 254 540 vehículos, 21 planes |
+| Base `semaforo` | Copia verificada de lo anterior | 162 MB: 156 corridas, 277 680 vehículos, 21 planes |
 | `docs/bd/huellas.json` | Huellas de lo publicado y de la base | En git: da una fecha externa |
 | `D:\respaldos\semaforo` | Respaldos con ficha | Fuera del proyecto |
 
-**Corridas:** hay 146 carpetas en `datos/ejecuciones/`. En la base hay 143: las 130 originales más 13 del plan actual con las semillas de los finalistas. Las otras 3 son de DEV00, excluidas con una decisión verificable. Las «133» de los planes antiguos son esas 130 más las 3.
+**Corridas:** hay 159 carpetas en `datos/ejecuciones/`. En la base hay 156: las 130 originales, 13 del plan actual con las semillas de los finalistas y 13 del finalista de 227 s, que se simularon al programar la regla C (DEC06). Las otras 3 son de DEV00, excluidas con una decisión verificable. Las «133» de los planes antiguos son esas 130 más las 3.
 
 **Todo lo actual es de demanda sintética.** No hay aforos de campo cargados ni calibración de SUMO, ni modelo entrenado. Cada fila lleva su origen para que lo sintético no se presente como medido.
 
@@ -70,7 +70,7 @@ Además de los resultados, la solución debe demostrar cómo se obtuvieron: que 
 |---|---|---|---|
 | I1 Calidad de datos | Error de conteo, cobertura y origen | `aforos`, `aforos_control`, `calidad_aforos`, `reportes_calidad` | Vacías (DEV22) |
 | I2 Correspondencia de la simulación | Observado frente a simulado | `calibracion_intentos`, `calibracion_contraste` | Vacías (DEV23) |
-| I3 Conjunto de entrenamiento | Escenarios, etiquetas, presupuesto y semillas | `escenarios`, `demanda`, `particiones`, `busquedas`, `candidatos`, `etiquetas` | Piloto: 1 escenario, `no_reference` |
+| I3 Conjunto de entrenamiento | Escenarios, etiquetas, presupuesto y semillas | `escenarios`, `demanda`, `particiones`, `busquedas`, `candidatos`, `etiquetas` | Piloto: 1 escenario y 2 búsquedas; con la regla C una da referencia (plan de 176 s) y la estricta no |
 | I4 Factibilidad y cobertura | Planes factibles y motivos de rechazo | `consultas`, `consulta_tramos`, `consulta_reglas` | Vacías (DEV18) |
 | I5 Precisión de tiempos | Error del ciclo y de cada verde | `metricas_modelo`, `errores_por_escenario` | Vacías (DEV16) |
 | I6 Desempeño vehicular | Diferencias de demora, cola y detenciones | `comparaciones`, `diferencias`, `indicadores` | Vacías (DEV20, DEV26) |
