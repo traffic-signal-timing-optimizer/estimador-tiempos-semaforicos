@@ -16,7 +16,10 @@ Reglas de este módulo (acta de DEV14 F0):
   candidatos, en orden lexicográfico. Si no, o si la caja es mayor, se muestrea.
 - **Muestreo:** cada intento elige, para cada slot variable, un número de ticks uniforme entre su
   mínimo y su máximo. El azar sale de SHA-256 de la semilla, el escenario, el intento y el slot:
-  no depende de la versión de Python. Un caso con los mismos límites da la misma muestra. Un
+  no depende de la versión de Python. Un caso con los mismos límites da la misma muestra. Con
+  ``menu_id`` (DEV16 F0, D5), el escenario se reemplaza por ese identificador: todos los
+  escenarios de un conjunto sortean el mismo menú de planes y la etiqueta cambia por la demanda,
+  no por la suerte del sorteo. Sin ``menu_id`` todo queda como antes. Un
   vector ya visto (factible o no) es un duplicado y no se vuelve a evaluar. Se para al llenar B
   o al agotar los intentos (``exhausted``): entonces hay menos candidatos que B, y queda
   registrado.
@@ -101,6 +104,7 @@ class CandidateSet:
     candidates: tuple[Candidate, ...]
     webster: AuxiliaryStatus = "absent"
     webster_violated: tuple[str, ...] = ()
+    menu_id: str | None = None
 
     @property
     def budget_used(self) -> int:
@@ -148,6 +152,8 @@ class CandidateSet:
         }
         if self.webster != "absent":
             trace["webster"] = {"status": self.webster, "violated": list(self.webster_violated)}
+        if self.menu_id is not None:
+            trace["shared_menu"] = self.menu_id
         return trace
 
 
@@ -338,6 +344,14 @@ def _scenario(value: object) -> str:
     return value
 
 
+def _menu(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value or "|" in value:
+        raise _invalid(f"menu_id debe ser un texto sin «|», no {shown(value)!r}", "menu_id")
+    return value
+
+
 def generate_candidates(  # noqa: PLR0913  (todos son de solo palabra clave)
     prepared: PreparedCase,
     *,
@@ -347,12 +361,14 @@ def generate_candidates(  # noqa: PLR0913  (todos son de solo palabra clave)
     seed: int,
     current_plan: Mapping[str, float] | None = None,
     webster_plan: Mapping[str, float] | None = None,
+    menu_id: str | None = None,
 ) -> CandidateSet:
     """Genera los candidatos de un escenario: grilla si cabe en B, si no muestra reproducible.
 
     ``current_plan`` es el plan vigente y ``webster_plan`` el de Webster, cada uno con una
     duración por slot del caso. Si se dan y son factibles, van primero (el vigente y luego Webster)
     como candidatos auxiliares que no consumen B. Un Webster que no aplica se pasa como ``None``.
+    ``menu_id`` hace que la muestra sea la misma para todos los escenarios que lo compartan.
 
     Raises:
         ReferenciasError: si B, el límite de intentos o la semilla no son enteros válidos, o si el
@@ -362,6 +378,7 @@ def generate_candidates(  # noqa: PLR0913  (todos son de solo palabra clave)
     attempt_limit = _positive_int(attempt_limit, "attempt_limit")
     seed = _seed(seed)
     scenario_id = _scenario(scenario_id)
+    menu_id = _menu(menu_id)
     space = _space(prepared)
 
     candidates: list[Candidate] = []
@@ -376,7 +393,8 @@ def generate_candidates(  # noqa: PLR0913  (todos son de solo palabra clave)
     exhausted = False
     if grid is None:
         method = "sampling"
-        base = f"{SEARCH_VERSION}|{seed}|{scenario_id}"
+        source = scenario_id if menu_id is None else f"menu:{menu_id}"
+        base = f"{SEARCH_VERSION}|{seed}|{source}"
         sampled, tally = _sample(space, seen, budget, attempt_limit, base)
         candidates.extend(space.candidate(vector, "sampled", True) for vector in sampled)
         exhausted = len(sampled) < budget
@@ -402,4 +420,5 @@ def generate_candidates(  # noqa: PLR0913  (todos son de solo palabra clave)
         candidates=tuple(candidates),
         webster=webster_status,
         webster_violated=webster_violated,
+        menu_id=menu_id,
     )

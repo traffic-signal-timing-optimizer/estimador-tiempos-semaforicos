@@ -102,6 +102,25 @@ def test_another_seed_or_scenario_gives_another_sample() -> None:
     assert vectors(search(seed=7, scenario_id="ESC-2")) != base
 
 
+def test_a_shared_menu_gives_every_scenario_the_same_sample() -> None:
+    """DEV16 F0, D5: con ``menu_id`` el sorteo no depende del escenario."""
+    first = search(seed=7, menu_id="DEV16", current_plan=BASELINE)
+    second = search(seed=7, menu_id="DEV16", current_plan=BASELINE, scenario_id="ESC-2")
+    assert vectors(first) == vectors(second)
+    assert first.scenario_id != second.scenario_id
+    assert vectors(search(seed=7, menu_id="OTRO", current_plan=BASELINE)) != vectors(first)
+    assert vectors(search(seed=8, menu_id="DEV16", current_plan=BASELINE)) != vectors(first)
+
+
+def test_a_shared_menu_differs_from_the_per_scenario_sample_and_is_in_the_trace() -> None:
+    plain = search(seed=7)
+    shared = search(seed=7, menu_id="DEV16")
+    assert vectors(plain) != vectors(shared)
+    assert "shared_menu" not in plain.trace()
+    assert shared.trace()["shared_menu"] == "DEV16"
+    assert shared.menu_id == "DEV16"
+
+
 def test_the_real_shaped_space_is_too_big_for_the_grid_and_is_sampled() -> None:
     result = search(budget=20)
     expected_size = 1
@@ -317,6 +336,9 @@ def test_a_half_second_tick_gives_durations_on_that_tick() -> None:
         ("seed", "1001"),
         ("scenario_id", ""),
         ("scenario_id", None),
+        ("menu_id", ""),
+        ("menu_id", 7),
+        ("menu_id", "a|b"),
     ],
 )
 def test_invalid_parameters_are_rejected_with_their_field(field: str, value: object) -> None:
