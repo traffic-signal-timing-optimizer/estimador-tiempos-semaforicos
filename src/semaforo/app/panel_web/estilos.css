@@ -95,8 +95,13 @@ svg .linea { fill: none; stroke: #176a69; stroke-width: 2; }
 svg .linea2 { fill: none; stroke: #b5762a; stroke-width: 2; stroke-dasharray: 6 4; }
 svg .punto { fill: #176a69; }
 svg .incidente { fill: #fff; stroke: #b5762a; stroke-width: 2; }
-svg .barra-menos { fill: #4a9b94; }
-svg .barra-mas { fill: #d59a48; }
+svg .barra-actual { fill: #7d929b; }
+svg .barra-elegido { fill: #176a69; }
+svg .barra-otro { fill: #cfd9dc; }
+svg text.cifra { font-weight: 700; fill: #1d2b38; }
+svg text.titulo-eje { font-weight: 700; fill: #3f5862; font-size: 15px; }
+svg .promedio { stroke: #1d2b38; stroke-width: 3; }
+svg text.nota { fill: #566b75; }
 svg .v0 { fill: #1f6f78; } svg .v1 { fill: #8a5a12; } svg .v2 { fill: #3d6b8c; } svg .v3 { fill: #6a4f7d; }
 svg .fijo { fill: #d5dee0; }
 svg text.claro { fill: #fff; font-weight: 700; }

@@ -238,6 +238,130 @@ def _finalist_plan(
     }
 
 
+# Clases de una semilla en el resumen: las de la regla C cuando la búsqueda las registró y, si no
+# las registró (regla estricta), solo «limpia» o «con incidentes».
+SEED_CLASSES = ("clean", "isolated_incident", "collapse", "with_incidents")
+
+
+def _mean(values: list[float]) -> float | None:
+    return statistics.fmean(values) if values else None
+
+
+def _seed_figure(delay: object, run: Row | None) -> tuple[float | None, bool]:
+    """La demora de una semilla y si es un mínimo: lo acumulado por quienes no terminaron.
+
+    Nunca es el promedio de los que terminaron: si la cohorte quedó incompleta, la cifra es la cota
+    inferior (lo mismo que hace la regla C, decisión D2 de DEC06).
+    """
+    censored = run is not None and run.get("estado_demora") == "censored"
+    if isinstance(delay, int | float):
+        return float(delay), censored
+    if run is not None and isinstance(run.get("cota_inf_demora_s"), int | float):
+        return float(run["cota_inf_demora_s"]), True
+    return None, False
+
+
+def _seed_class(row: Row) -> str:
+    recorded = row.get("clase_incidente")
+    if recorded in SEED_CLASSES:
+        return str(recorded)
+    return "with_incidents" if row.get("problemas") else "clean"
+
+
+def _plan_summary(candidate: Row, rows: list[Row], runs: dict[str, Row]) -> Row:
+    """Un finalista en pocas cifras: su promedio con todas sus semillas y qué pasó en cada una.
+
+    Las clases son las que registró la búsqueda (regla C); sin ellas, limpia o con incidentes.
+    """
+    seeds: list[Row] = []
+    for seed, row in sorted(_seed_rows(candidate, rows, FINALISTS).items()):
+        figure, minimum = _seed_figure(row.get("demora_media_s"), runs.get(str(row.get("run_id"))))
+        seeds.append(
+            {"semilla": seed, "demora_s": figure, "es_minimo": minimum, "clase": _seed_class(row)}
+        )
+    figures = [seed["demora_s"] for seed in seeds if seed["demora_s"] is not None]
+    return {
+        "plan_id": candidate["plan_id"],
+        "ciclo_s": candidate.get("ciclo_s"),
+        "elegido": bool(candidate.get("ganador")),
+        "elegible": candidate.get("elegible_finalistas"),
+        "semillas": len(seeds),
+        "sin_cifra": len(seeds) - len(figures),
+        "con_minimo": sum(1 for seed in seeds if seed["es_minimo"]),
+        "demora_media_s": _mean(figures),
+        "clases": {
+            name: sum(1 for seed in seeds if seed["clase"] == name) for name in SEED_CLASSES
+        },
+        "por_semilla": seeds,
+    }
+
+
+def _current_summary(actual: dict[int, Row]) -> Row:
+    """El plan actual con las mismas semillas: limpia = sin atascos, sin choques y completa."""
+    seeds: list[Row] = []
+    for seed, run in sorted(actual.items()):
+        figure, minimum = _seed_figure(run.get("demora_media_s"), run)
+        seeds.append(
+            {"semilla": seed, "demora_s": figure, "es_minimo": minimum, "limpia": _usable(run)}
+        )
+    figures = [seed["demora_s"] for seed in seeds if seed["demora_s"] is not None]
+    clean = sum(1 for seed in seeds if seed["limpia"])
+    return {
+        "semillas": len(seeds),
+        "sin_cifra": len(seeds) - len(figures),
+        "con_minimo": sum(1 for seed in seeds if seed["es_minimo"]),
+        "demora_media_s": _mean(figures),
+        "limpias": clean,
+        "con_incidentes": len(seeds) - clean,
+        "por_semilla": seeds,
+    }
+
+
+def _summary(
+    search: Row, finalists: list[Row], rows: list[Row], runs: dict[str, Row], actual: dict[int, Row]
+) -> Row:
+    """Lo que se lee primero: el plan actual, los finalistas y la diferencia con el elegido.
+
+    La diferencia solo existe si hay plan elegido, si el plan actual corrió con todas las semillas
+    de los finalistas y si ninguno de los dos tiene una semilla sin cifra.
+    """
+    plans = sorted(
+        (_plan_summary(row, rows, runs) for row in finalists),
+        key=lambda plan: (
+            not plan["elegido"],
+            plan["demora_media_s"] is None,
+            plan["demora_media_s"] or 0.0,
+            str(plan["plan_id"]),
+        ),
+    )
+    current = _current_summary(actual)
+    chosen = next((plan for plan in plans if plan["elegido"]), None)
+    same_seeds = bool(plans) and all(
+        seed["semilla"] in actual for plan in plans for seed in plan["por_semilla"]
+    )
+    difference: float | None = None
+    if (
+        chosen is not None
+        and same_seeds
+        and chosen["sin_cifra"] == 0
+        and current["sin_cifra"] == 0
+        and chosen["demora_media_s"] is not None
+        and current["demora_media_s"] is not None
+    ):
+        difference = chosen["demora_media_s"] - current["demora_media_s"]
+    return {
+        "estado_seleccion": search.get("estado_seleccion"),
+        "motivo_sin_referencia": search.get("motivo_sin_referencia"),
+        "mismas_semillas": same_seeds,
+        "plan_actual": current,
+        "planes": plans,
+        "diferencia_s": difference,
+        "diferencia_pct": None
+        if difference is None or not current["demora_media_s"]
+        else 100.0 * difference / current["demora_media_s"],
+    }
+
+
 def _one_comparison(  # noqa: PLR0913  (cada lista de filas tiene su nombre)
     search: Row,
     candidates: list[Row],
@@ -307,6 +431,7 @@ def _one_comparison(  # noqa: PLR0913  (cada lista de filas tiene su nombre)
         "finalistas": [_finalist_plan(row, rows, by_id, actual_by_seed) for row in finalists],
         "plan_observado_diagnostico": group_stats(diagnostic),
         "plan_observado_finalistas": group_stats(with_finalists),
+        "resumen": _summary(search, finalists, rows, by_id, actual_by_seed),
     }
 
 

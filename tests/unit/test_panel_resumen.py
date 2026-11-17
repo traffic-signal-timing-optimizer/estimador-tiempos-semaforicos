@@ -241,3 +241,51 @@ def test_a_pair_with_a_teleport_on_either_side_is_not_counted() -> None:
     pairs = result["finalistas"][0]["pares_con_plan_actual"]
     assert pairs["pares_validos"] == 0
     assert pairs["diferencia_valida"]["media"] is None
+
+
+# --- el resumen que se lee primero -------------------------------------------------------------
+
+
+def _winner(name: str, plan: str) -> dict[str, Any]:
+    return {**_candidate(name, plan, finalist=True), "elegible_finalistas": True, "ganador": True}
+
+
+def test_the_summary_counts_every_seed_and_a_collapse_with_its_minimum() -> None:
+    censored = _run("f2", OTHER, 2002, stage="finalists", delay=None, teleports=3)
+    censored["cota_inf_demora_s"] = 300.0
+    runs = [
+        _run("a1", OBSERVED, 2001, stage="diagnostic", delay=100.0),
+        _run("a2", OBSERVED, 2002, stage="diagnostic", delay=200.0, teleports=4),
+        _run("f1", OTHER, 2001, stage="finalists", delay=60.0),
+        censored,
+    ]
+    seeds = [
+        {**_seed("B", 2001, "f1", stage="finalists", delay=60.0), "clase_incidente": "clean"},
+        {**_seed("B", 2002, "f2", stage="finalists", delay=None), "clase_incidente": "collapse"},
+    ]
+    summary = _compare(runs, seeds, _candidate("A", OBSERVED), _winner("B", OTHER))["resumen"]
+    (chosen,) = summary["planes"]
+    # Nunca el promedio de los que terminaron: la semilla incompleta entra con su mínimo.
+    assert chosen["demora_media_s"] == pytest.approx(180.0)
+    assert chosen["con_minimo"] == 1
+    assert chosen["clases"]["collapse"] == 1
+    assert summary["plan_actual"]["limpias"] == 1
+    assert summary["plan_actual"]["demora_media_s"] == pytest.approx(150.0)
+    assert summary["diferencia_s"] == pytest.approx(30.0)
+    assert summary["diferencia_pct"] == pytest.approx(20.0)
+
+
+def test_without_the_same_seeds_or_a_chosen_plan_there_is_no_difference() -> None:
+    runs = [
+        _run("a1", OBSERVED, 100, stage="diagnostic", delay=100.0),
+        _run("f1", OTHER, 2001, stage="finalists", delay=60.0),
+    ]
+    seeds = [_seed("B", 2001, "f1", stage="finalists", delay=60.0)]
+    other_seeds = _compare(runs, seeds, _candidate("A", OBSERVED), _winner("B", OTHER))["resumen"]
+    assert other_seeds["mismas_semillas"] is False
+    assert other_seeds["diferencia_s"] is None
+    runs[0] = _run("a1", OBSERVED, 2001, stage="diagnostic", delay=100.0)
+    finalist = _candidate("B", OTHER, finalist=True)
+    nobody = _compare(runs, seeds, _candidate("A", OBSERVED), finalist)["resumen"]
+    assert nobody["mismas_semillas"] is True
+    assert nobody["diferencia_s"] is None  # sin plan elegido no hay contra qué restar

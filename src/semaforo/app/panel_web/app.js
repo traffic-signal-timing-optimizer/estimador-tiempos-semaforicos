@@ -90,22 +90,29 @@
     return 10 * power;
   }
 
-  /* Una fila por grupo y un punto por semilla; el punto con incidentes es un rombo hueco. */
-  function stripPlot(rows, unit, label) {
-    const width = 960; const left = 210; const right = 24; const rowH = 34; const top = 8;
-    const all = rows.flatMap((r) => r.dots.map((d) => d.v)).filter((v) => typeof v === 'number');
+  /* Una fila por plan: un punto por simulación (rombo hueco si hubo atascos o choques) y una
+     barra vertical con el promedio del plan. El título del eje dice qué mide la escala. */
+  function stripPlot(rows, axisTitle, label) {
+    const width = 960; const left = 230; const right = 30; const rowH = 40; const top = 10;
+    const all = rows.flatMap((r) => [...r.dots.map((d) => d.v), r.mean]).filter((v) => typeof v === 'number');
     const max = niceMax(all.length ? Math.max(...all) : 1);
     const x = (v) => left + (v / max) * (width - left - right);
-    const height = top + rows.length * rowH + 30;
+    const axisY = top + rows.length * rowH + 4;
+    const height = axisY + 52;
     const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => t * max);
     let out = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
     ticks.forEach((t) => {
-      out += `<line class="eje" x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${top}" y2="${height - 24}"/>`;
-      out += `<text x="${x(t).toFixed(1)}" y="${height - 8}" text-anchor="middle">${num(t, 0)}</text>`;
+      out += `<line class="eje" x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${top}" y2="${axisY}"/>`;
+      out += `<text x="${x(t).toFixed(1)}" y="${axisY + 18}" text-anchor="middle">${num(t, 0)} s</text>`;
     });
+    out += `<text class="titulo-eje" x="${((left + width - right) / 2).toFixed(1)}" y="${axisY + 42}" text-anchor="middle">${esc(axisTitle)}</text>`;
     rows.forEach((r, i) => {
       const y = top + i * rowH + rowH / 2;
-      out += `<text x="${left - 10}" y="${y + 4}" text-anchor="end">${esc(r.label)}</text>`;
+      out += `<text x="${left - 12}" y="${y + 4}" text-anchor="end">${esc(r.label)}</text>`;
+      if (typeof r.mean === 'number') {
+        const mx = x(r.mean).toFixed(1);
+        out += `<line class="promedio" x1="${mx}" x2="${mx}" y1="${y - 13}" y2="${y + 13}"><title>Promedio del plan: ${num(r.mean)} s por vehículo</title></line>`;
+      }
       r.dots.forEach((d) => {
         if (typeof d.v !== 'number') return;
         const cx = x(d.v).toFixed(1);
@@ -116,28 +123,7 @@
       });
     });
     out += '</svg>';
-    return `<div class="chart">${out}<div class="legend"><span>● sin incidentes</span><span>◇ con teletransportes o choques</span><span>Eje: ${esc(unit)}</span></div></div>`;
-  }
-
-  /* Diferencia frente a una referencia: a la izquierda del cero, menos que la referencia. */
-  function divergingBars(rows, unit, label) {
-    const width = 960; const left = 210; const right = 90; const rowH = 26; const top = 6;
-    const max = niceMax(Math.max(1, ...rows.map((r) => Math.abs(r.v))));
-    const mid = left + (width - left - right) / 2;
-    const scale = (width - left - right) / 2 / max;
-    const height = top + rows.length * rowH + 28;
-    let out = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
-    rows.forEach((r, i) => {
-      const y = top + i * rowH;
-      const w = Math.abs(r.v) * scale;
-      const x = r.v < 0 ? mid - w : mid;
-      out += `<text x="${left - 10}" y="${y + 16}" text-anchor="end">${esc(r.label)}</text>`;
-      out += `<rect class="${r.v < 0 ? 'barra-menos' : 'barra-mas'}" x="${x.toFixed(1)}" y="${y + 4}" width="${w.toFixed(1)}" height="16"><title>${esc(r.title)}</title></rect>`;
-      out += `<text x="${(r.v < 0 ? x - 6 : x + w + 6).toFixed(1)}" y="${y + 16}" text-anchor="${r.v < 0 ? 'end' : 'start'}">${signed(r.v)}</text>`;
-    });
-    out += `<line class="cero" x1="${mid}" x2="${mid}" y1="${top}" y2="${height - 24}"/>`;
-    out += `<text x="${mid}" y="${height - 8}" text-anchor="middle">0 = igual que el plan actual</text></svg>`;
-    return `<div class="chart">${out}<div class="legend"><span>Barra a la izquierda: menos demora que el plan actual</span><span>Barra a la derecha: más demora</span><span>Unidad: ${esc(unit)}</span></div></div>`;
+    return `<div class="chart">${out}<div class="legend"><span>● simulación sin atascos ni choques</span><span>◇ simulación con atascos o choques</span><span>┃ promedio del plan</span></div></div>`;
   }
 
   function lineChart(xs, flags, lines, label) {
@@ -437,8 +423,10 @@
     const runs = list(data.corridas).filter((r) => !selected
       || (r.etapa === selected.etapa && (r.protocolo_metricas_id || r.protocolo_id || '') === (selected.protocolo || '')));
     const options = ['<option value="">Todas las series</option>'].concat(series.map((s) => `<option value="${esc(s.id)}"${s.id === state.serie ? ' selected' : ''}>${esc(seriesLabel(s))} (${esc(s.corridas)})</option>`));
+    const notas = list((data.avance || {}).notas).filter((n) => n.pagina === 'simulaciones');
     return head('Simulaciones', 'Todas las corridas de SUMO que están en la base, separadas por serie. Cada serie usa una sola forma de medir.')
       + syntheticNotice(data)
+      + notas.map((n) => notice(esc(n.texto), true)).join('')
       + table([
         ['Serie', (s) => esc(word(s.etapa))],
         ['Protocolo', (s) => `<span class="id">${esc(s.protocolo || '—')}</span>`],
@@ -467,99 +455,119 @@
       + (state.run ? runDetail(data, state.run) : '<p class="cap">Elija una corrida para ver su cola en el tiempo, sus accesos, sus movimientos y de dónde sale.</p>');
   }
 
-  function greensSection(data, comparison) {
-    const tramos = list(data.tramos).filter((t) => t.caso_id === (observed(data) || {}).caso_id);
+  /* --- comparación con el plan actual -------------------------------------------------------- */
+
+  const SEED_CLASS_TEXT = {
+    clean: ['limpia', 'limpias'],
+    isolated_incident: ['con incidente aislado', 'con incidente aislado'],
+    collapse: ['con colapso', 'con colapso'],
+    with_incidents: ['con incidentes', 'con incidentes']
+  };
+  const classText = (clases) => Object.keys(SEED_CLASS_TEXT)
+    .filter((k) => typeof (clases || {})[k] === 'number' && clases[k] > 0)
+    .map((k) => `${int(clases[k])} ${SEED_CLASS_TEXT[k][clases[k] === 1 ? 0 : 1]}`).join(', ');
+  const finalistName = (p) => `${p.elegido ? 'Plan elegido' : (p.elegible === false ? 'Descartado' : 'Finalista')} · ciclo ${num(p.ciclo_s, 0)} s`;
+
+  /* Una barra por plan, con su cifra y una nota a la derecha. */
+  function hbars(rows, unit, label) {
+    const width = 960; const left = 230; const right = 300; const rowH = 34; const top = 6;
+    const values = rows.map((r) => r.v).filter((v) => typeof v === 'number');
+    const max = niceMax(values.length ? Math.max(...values) : 1);
+    const scale = (width - left - right) / max;
+    const height = top + rows.length * rowH + 6;
+    let out = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+    rows.forEach((r, i) => {
+      const y = top + i * rowH;
+      out += `<text x="${left - 10}" y="${y + 20}" text-anchor="end">${esc(r.label)}</text>`;
+      let end = left;
+      if (typeof r.v === 'number') {
+        const w = r.v * scale;
+        out += `<rect class="${esc(r.cls)}" x="${left}" y="${y + 6}" width="${w.toFixed(1)}" height="20"><title>${esc(r.label)}: ${num(r.v)} ${esc(unit)}</title></rect>`;
+        out += `<text class="cifra" x="${(left + w + 8).toFixed(1)}" y="${y + 21}">${num(r.v)}</text>`;
+        end = left + w + 64;
+      } else {
+        out += `<text x="${left + 8}" y="${y + 21}">sin promedio</text>`;
+        end = left + 110;
+      }
+      if (r.note) out += `<text class="nota" x="${end.toFixed(1)}" y="${y + 21}">${esc(r.note)}</text>`;
+    });
+    return `<div class="chart">${out}</svg><div class="legend"><span>Unidad: ${esc(unit)}</span><span>Más corta = menos espera</span></div></div>`;
+  }
+
+  function timesSection(data, current, chosen, plans) {
+    if (!current) return '';
+    const tramos = list(data.tramos).filter((t) => t.caso_id === current.caso_id && t.caso_version === current.caso_version);
+    const chosenPlan = chosen ? planOf(data, chosen.plan_id) : null;
+    const others = chosenPlan ? [chosenPlan] : plans.map((p) => planOf(data, p.plan_id)).filter(Boolean);
+    const rows = [current, ...others].map((p) => ({
+      label: p === current ? `Plan actual · ${num(p.ciclo_s, 0)} s` : (p === chosenPlan ? `Plan elegido · ${num(p.ciclo_s, 0)} s` : planLabel(p)),
+      parts: p.duraciones_s || {},
+      total: p.ciclo_s
+    }));
+    let out = '<h2 class="sec">¿Qué cambia en el semáforo?</h2><p class="cap">Cada barra es una vuelta completa del semáforo; cada color, un tramo de verde. Los números son los segundos de verde, que son lo único que se ajusta. Los tramos grises son ámbar y todo rojo, que no cambian.</p>'
+      + stackBars(rows, tramos, 'Duración de los tramos del plan actual y del plan elegido');
+    if (chosenPlan) {
+      const variable = tramos.filter((t) => t.tipo === 'variable');
+      const change = (a, b) => (typeof a === 'number' && typeof b === 'number' ? b - a : null);
+      const lines = variable.map((t) => ({
+        name: `<span class="id">${esc(t.tramo_id)}</span> · verde de ${esc(list(t.grupos).map((g) => g.grupo_id).join(', ') || '—')}`,
+        a: (current.duraciones_s || {})[t.tramo_id],
+        b: (chosenPlan.duraciones_s || {})[t.tramo_id]
+      })).concat([{ name: '<b>Ciclo completo</b>', a: current.ciclo_s, b: chosenPlan.ciclo_s }]);
+      out += table([
+        ['Tramo', (l) => l.name],
+        ['Plan actual (s)', (l) => num(l.a, 0), true],
+        ['Plan elegido (s)', (l) => num(l.b, 0), true],
+        ['Cambio (s)', (l) => signed(change(l.a, l.b), 0), true]
+      ], lines);
+    }
+    return out;
+  }
+
+  function comparisonSummary(data, c) {
+    const r = c.resumen;
+    if (!r) return '';
+    const actual = r.plan_actual || {};
+    const plans = list(r.planes);
+    const chosen = plans.find((p) => p.elegido);
+    const current = planOf(data, c.plan_observado_id);
+    const n = actual.semillas;
+    let out = '';
+    if (!r.mismas_semillas) out += notice('<b>No es una comparación emparejada.</b> El plan actual no corrió con las mismas simulaciones (semillas) que los finalistas: se pueden mirar lado a lado, pero no restar.', true);
+    if (!chosen) out += notice(`<b>Esta búsqueda no eligió ningún plan:</b> ${esc(r.motivo_sin_referencia ? word(r.motivo_sin_referencia) : 'no se registró el motivo')}.`, true);
+    const cards = [metric('Plan actual', num(actual.demora_media_s), 's por vehículo', `${int(n)} simulaciones: ${int(actual.limpias)} limpias y ${int(actual.con_incidentes)} con incidentes`)];
+    if (chosen) cards.push(metric('Plan elegido', num(chosen.demora_media_s), 's por vehículo', `Ciclo de ${num(chosen.ciclo_s, 0)} s · ${classText(chosen.clases)}`));
+    if (typeof r.diferencia_s === 'number') cards.push(metric('Diferencia', signed(r.diferencia_s), 's por vehículo', `${signed(r.diferencia_pct, 0)} % frente al plan actual. Negativo = menos espera.`));
+    out += `<div class="grid cols-${Math.max(2, cards.length)}">${cards.join('')}</div>`;
+    const bars = [{ label: `Plan actual · ciclo ${num((current || {}).ciclo_s, 0)} s`, v: actual.sin_cifra ? null : actual.demora_media_s, cls: 'barra-actual', note: `${int(actual.con_incidentes)} de ${int(n)} con incidentes` }]
+      .concat(plans.map((p) => ({ label: finalistName(p), v: p.sin_cifra ? null : p.demora_media_s, cls: p.elegido ? 'barra-elegido' : 'barra-otro', note: p.sin_cifra ? `${int(p.sin_cifra)} de ${int(p.semillas)} sin cifra` : classText(p.clases) })));
+    out += '<h2 class="sec">¿Cuánto espera un vehículo con cada plan?</h2>'
+      + `<p class="cap">Segundos que pierde en promedio cada vehículo al pasar por el cruce, frente a pasar a velocidad libre. Cada barra es el promedio de las mismas ${esc(int(n))} simulaciones. Una simulación en que algún vehículo no terminó cuenta con lo que ya se había esperado, que es un mínimo. Un plan con menos espera puede quedar descartado si colapsa en demasiadas simulaciones: la regla está en la página Búsqueda.</p>`
+      + hbars(bars, 's por vehículo', 'Demora promedio por vehículo de cada plan');
+    out += timesSection(data, current, chosen, plans);
+    const dots = [{ label: 'Plan actual', mean: actual.demora_media_s, dots: list(actual.por_semilla).map((s) => ({ v: s.demora_s, bad: !s.limpia, title: `Semilla ${s.semilla}: ${num(s.demora_s)} s por vehículo${s.es_minimo ? ' (mínimo)' : ''}` })) }]
+      .concat(plans.map((p) => ({ label: finalistName(p), mean: p.demora_media_s, dots: list(p.por_semilla).map((s) => ({ v: s.demora_s, bad: s.clase !== 'clean', title: `Semilla ${s.semilla}: ${num(s.demora_s)} s por vehículo, ${(SEED_CLASS_TEXT[s.clase] || ['sin clase'])[0]}${s.es_minimo ? ' (mínimo)' : ''}` })) })));
+    out += '<h2 class="sec">Simulación por simulación</h2><p class="cap">Cada punto es una simulación con una semilla distinta, es decir, con otro reparto del azar de los vehículos. Su posición indica cuántos segundos, en promedio, perdió cada vehículo en esa simulación: más a la derecha, más espera. La barra vertical de cada fila es el promedio de todas las simulaciones de ese plan. Un solo punto muy alto basta para subir el promedio.</p>'
+      + stripPlot(dots, 'Segundos que espera cada vehículo (demora por vehículo)', 'Demora de cada simulación del plan actual y de cada finalista');
+    return out;
+  }
+
+  /* Los verdes de todos los planes probados: para la revisión técnica. */
+  function greensTable(data, comparison) {
     const current = planOf(data, comparison.plan_observado_id);
-    const finalists = list(comparison.finalistas).map((f) => planOf(data, f.plan_id)).filter(Boolean);
+    const tramos = list(data.tramos).filter((t) => t.caso_id === (current || {}).caso_id);
     const paired = list(comparison.emparejada).map((p) => planOf(data, p.plan_id)).filter(Boolean);
-    const rows = [current, ...finalists].filter(Boolean).map((p) => ({ label: p === current ? `Plan actual · ${num(p.ciclo_s, 0)} s` : planLabel(p), parts: p.duraciones_s, total: p.ciclo_s }));
-    const variable = tramos.filter((t) => t.tipo === 'variable');
     const all = [current, ...paired].filter(Boolean);
-    return '<h2 class="sec">1. Los tiempos del semáforo</h2><p class="cap">Cada barra es un ciclo completo; cada color, un tramo. Los números son los segundos de verde que se pueden ajustar; los tramos sin número son fijos (ámbar y todo rojo). Los límites de cada tramo están en la página Caso.</p>'
-      + stackBars(rows, tramos, 'Duración de los tramos del plan actual y de los finalistas')
-      + `<details><summary>Verdes de los ${esc(all.length)} planes probados</summary>`
+    const variable = tramos.filter((t) => t.tipo === 'variable');
+    return `<h3 class="sub">Verdes de los ${esc(all.length)} planes probados</h3>`
       + table([
         ['Plan', (p) => (p === current ? '<b>Plan actual</b>' : `<span class="corto">${short(p.plan_id)}</span>`)],
         ['Ciclo (s)', (p) => num(p.ciclo_s, 0), true],
-        ...variable.map((t) => [`${t.tramo_id} (s)`, (p) => num(p.duraciones_s[t.tramo_id], 0), true])
-      ], all, { rowClass: (p) => (p === current ? 'ref' : '') }) + '</details>';
+        ...variable.map((t) => [`${t.tramo_id} (s)`, (p) => num((p.duraciones_s || {})[t.tramo_id], 0), true])
+      ], all, { rowClass: (p) => (p === current ? 'ref' : '') });
   }
 
   const eligibleFirst = (plans) => [...plans].sort((a, b) => Number(Boolean(b.elegible)) - Number(Boolean(a.elegible)));
-
-  function pairedSection(comparison) {
-    const plans = eligibleFirst(list(comparison.emparejada));
-    const usable = plans.filter((p) => p.pares_validos > 0);
-    const chart = usable.length
-      ? divergingBars(usable.map((p) => ({ label: `${String(p.plan_id).slice(0, 8)} · ${p.elegible ? 'elegible' : 'no elegible'} · ${p.pares_validos} ${p.pares_validos === 1 ? 'par' : 'pares'}`, v: p.diferencia_valida.media, title: planLabel(p) })), 's/veh', 'Diferencia de demora de cada plan frente al plan actual, con la misma semilla')
-      : notice('Ningún plan tiene pares válidos con el plan actual.', true);
-    const detail = plans.map((p) => `<details><summary><span class="corto">${short(p.plan_id)}</span>: semilla por semilla</summary>`
-      + table([
-        ['Semilla', (s) => esc(s.semilla), true],
-        ['Demora del plan (s/veh)', (s) => num(s.demora_s), true],
-        ['Demora del plan actual (s/veh)', (s) => num(s.demora_actual_s), true],
-        ['Diferencia (s/veh)', (s) => `<span class="${s.diferencia_s < 0 ? 'menos' : 'mas'}">${signed(s.diferencia_s)}</span>`, true],
-        ['¿Par válido?', (s) => (s.valida ? 'Sí' : pill('draft', 'No'))],
-        ['Incidentes del plan', (s) => esc(list(s.problemas).map(word).join(', ') || 'ninguno')],
-        ['Incidentes del plan actual', (s) => esc(list(s.problemas_actual).map(word).join(', ') || 'ninguno')]
-      ], list(p.por_semilla)) + '</details>').join('');
-    return `<h2 class="sec">2. Con las mismas semillas: búsqueda (${esc(list(comparison.semillas_busqueda).join(', '))})</h2>`
-      + `<p class="cap">Aquí sí se puede restar: mismo escenario, misma demanda, misma semilla. Un <b>par válido</b> no tiene incidentes en ninguno de los dos planes. Son pocas semillas: muestra una tendencia, no una conclusión.${comparison.plan_observado_elegible === false ? ` El plan actual no fue elegible (${problems(comparison.plan_observado_problemas)}), así que algunas de sus semillas no sirven de comparación.` : ''}</p>`
-      + chart
-      + table([
-        ['Plan', (p) => `<span class="corto">${short(p.plan_id)}</span>`],
-        ['Ciclo (s)', (p) => num(p.ciclo_s, 0), true],
-        ['¿Elegible?', (p) => (p.elegible ? pill('ok', 'Sí') : pill('draft', 'No'))],
-        ['Pares válidos', (p) => int(p.pares_validos), true],
-        ['Diferencia media (s/veh)', (p) => `<span class="${p.diferencia_valida.media < 0 ? 'menos' : 'mas'}">${signed(p.diferencia_valida.media)}</span>`, true],
-        ['Diferencia (%)', (p) => signed(p.diferencia_valida_pct, 0), true],
-        ['Rango (s/veh)', (p) => (p.diferencia_valida.n ? `${signed(p.diferencia_valida.minimo)} a ${signed(p.diferencia_valida.maximo)}` : '—'), true],
-        ['Pares medidos', (p) => int(p.pares_medidos), true],
-        ['Motivos', (p) => problems(p.problemas)]
-      ], plans)
-      + `<details><summary>Detalle semilla por semilla de cada plan</summary>${detail}</details>`;
-  }
-
-  function finalistsSection(comparison) {
-    const base = comparison.plan_observado_finalistas || comparison.plan_observado_diagnostico;
-    const dots = (group) => list(group.por_semilla).map((s) => ({ v: s.demora_media_s, bad: Boolean(s.teletransportes || s.choques), title: `Semilla ${s.semilla}: ${num(s.demora_media_s)} s/veh` }));
-    const rows = [{ label: 'Plan actual (mismas semillas)', dots: dots(base) }, ...list(comparison.finalistas).map((f) => ({ label: planLabel(f), dots: dots(f.grupo) }))];
-    const statRow = (name, group, extra) => ({ name, group, extra });
-    const stats = [statRow('Plan actual (mismas semillas)', base, null), ...list(comparison.finalistas).map((f) => statRow(planLabel(f), f.grupo, f))];
-    const pairs = list(comparison.finalistas).map((f) => ({ f, p: f.pares_con_plan_actual })).filter((x) => x.p);
-    const pairSummary = pairs.length ? '<h3 class="sub">Diferencia con el plan actual, semilla por semilla</h3><p class="cap">Solo cuentan las semillas en que ambos planes llegaron sin atascos ni choques, con demora medida. Negativo = menos espera que el plan actual.</p>'
-      + table([
-        ['Plan', (x) => `<span class="id">${esc(x.f.plan_id.slice(0, 8))}</span> · ciclo ${num(x.f.ciclo_s, 0)} s`],
-        ['Pares válidos', (x) => int(x.p.pares_validos), true],
-        ['Diferencia media (s/veh)', (x) => `<span class="${x.p.diferencia_valida.media < 0 ? 'menos' : 'mas'}">${signed(x.p.diferencia_valida.media)}</span>`, true],
-        ['Semillas', (x) => esc(x.p.por_semilla.filter((s) => s.valida).map((s) => s.semilla).join(', ') || '—')]
-      ], pairs)
-      + pairs.map((x) => `<details><summary><span class="id">${esc(x.f.plan_id.slice(0, 8))}</span>: semilla por semilla</summary>`
-        + table([
-          ['Semilla', (s) => esc(s.semilla), true],
-          ['Demora del finalista (s/veh)', (s) => num(s.demora_s), true],
-          ['Demora del plan actual (s/veh)', (s) => num(s.demora_actual_s), true],
-          ['Diferencia (s/veh)', (s) => `<span class="${s.diferencia_s < 0 ? 'menos' : 'mas'}">${signed(s.diferencia_s)}</span>`, true],
-          ['¿Par válido?', (s) => (s.valida ? 'Sí' : pill('draft', 'No'))]
-        ], x.p.por_semilla) + '</details>').join('') : '';
-    if (!list(comparison.finalistas).length) return '';
-    return '<h2 class="sec">3. Más semillas: finalistas y plan actual</h2>'
-      + (comparison.finalistas_con_mismas_semillas ? '' : notice(`<b>No es una comparación emparejada.</b> Los finalistas corrieron con las semillas ${esc(list(comparison.semillas_finalistas).join(', '))}; el plan actual, con otras (${esc(list(base.por_semilla).map((s) => s.semilla).join(', '))}). Se pueden mirar lado a lado, pero no restar. Para compararlos de verdad hay que simular el plan actual con las semillas de los finalistas.`, true))
-      + stripPlot(rows, 's/veh', 'Demora por semilla del plan actual y de cada finalista')
-      + pairSummary
-      + table([
-        ['Plan', (r) => esc(r.name)],
-        ['Semillas', (r) => int(r.group.corridas), true],
-        ['Con incidentes', (r) => int(r.group.con_incidentes), true],
-        ['Sin demora completa', (r) => int(r.group.sin_demora), true],
-        ['Mediana (s/veh)', (r) => num(r.group.demora.mediana), true],
-        ['Media (s/veh)', (r) => num(r.group.demora.media), true],
-        ['Mín.–máx. (s/veh)', (r) => `${num(r.group.demora.minimo)} – ${num(r.group.demora.maximo)}`, true],
-        ['Media sin incidentes (s/veh)', (r) => num(r.group.demora_sin_incidentes.media), true],
-        ['¿Elegible?', (r) => (r.extra ? (r.extra.elegible ? pill('ok', 'Sí') : pill('draft', 'No')) : '—')],
-        ['Motivos', (r) => (r.extra ? problems(r.extra.problemas) : '—')]
-      ], stats, { rowClass: (r) => (r.extra ? '' : 'ref') });
-  }
 
   function accessSection(data, comparison, state) {
     const plans = eligibleFirst(list(comparison.emparejada)).filter((p) => p.pares_medidos > 0);
@@ -570,7 +578,7 @@
     if (!seed) return '';
     const mine = list(data.accesos).filter((a) => a.run_id === seed.run_id);
     const theirs = new Map(list(data.accesos).filter((a) => a.run_id === seed.run_id_actual).map((a) => [a.acceso, a]));
-    return '<h2 class="sec">4. Por acceso</h2><p class="cap">Dónde gana y dónde pierde cada plan, con la misma semilla. Un acceso sin cohorte tiene cola pero no demora: ningún vehículo de los estudiados pasa por él.</p>'
+    return '<h3 class="sub">Por acceso</h3><p class="cap">Dónde gana y dónde pierde cada plan, con la misma semilla. Un acceso sin cohorte tiene cola pero no demora: ningún vehículo de los estudiados pasa por él.</p>'
       + `<div class="controls"><label>Plan <select data-filtro="planAcceso">${plans.map((p) => `<option value="${esc(p.plan_id)}"${p === plan ? ' selected' : ''}>${esc(planLabel(p))}</option>`).join('')}</select></label>`
       + `<label>Semilla <select data-filtro="semillaAcceso">${seeds.map((s) => `<option value="${esc(s.semilla)}"${s === seed ? ' selected' : ''}>${esc(s.semilla)}${s.valida ? '' : ' (con incidentes)'}</option>`).join('')}</select></label></div>`
       + table([
@@ -587,10 +595,15 @@
   function pageComparacion(data, state) {
     const comparisons = list(data.comparaciones);
     if (!comparisons.length) return head('Comparación con el plan actual', 'Cómo cambia la demora al cambiar los tiempos del semáforo.') + empty('Sin comparación', 'Hace falta un plan observado y una búsqueda.');
-    return head('Comparación con el plan actual', '¿Qué pasa con la espera de los vehículos si se cambian los tiempos del semáforo?')
+    const chose = (c) => Number((c.resumen || {}).estado_seleccion === 'reference');
+    const [main, ...rest] = [...comparisons].sort((a, b) => chose(b) - chose(a));
+    const technical = Boolean(state.planAcceso || state.semillaAcceso);
+    return head('Comparación con el plan actual', '¿Cuánto espera un vehículo con el plan de hoy y con el plan que eligió la búsqueda?')
       + syntheticNotice(data)
-      + notice('<b>Cómo leer esta página:</b> son diferencias observadas en simulación, sin prueba estadística. La comparación que decide la tesis es la evaluación final, que todavía no se hace.')
-      + comparisons.map((c) => greensSection(data, c) + pairedSection(c) + finalistsSection(c) + accessSection(data, c, state)).join('');
+      + notice('<b>Cómo leer esta página:</b> son promedios de simulaciones, sin prueba estadística. La comparación que decide la tesis es la evaluación final, que todavía no se hace.')
+      + comparisonSummary(data, main)
+      + rest.map((c) => `<details><summary>Otra búsqueda: <span class="id">${esc(c.busqueda_id)}</span>${chose(c) ? '' : ' (no eligió plan)'}</summary>${comparisonSummary(data, c)}</details>`).join('')
+      + `<details${technical ? ' open' : ''}><summary>Más detalle para revisión técnica</summary>${greensTable(data, main)}${accessSection(data, main, state)}</details>`;
   }
 
   function pageBusqueda(data) {

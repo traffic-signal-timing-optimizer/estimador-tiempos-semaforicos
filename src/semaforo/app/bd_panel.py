@@ -69,7 +69,7 @@ def read_progress(repository: Path) -> tuple[dict[str, Any], list[str]]:
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
-        return {"proyecto": {}, "fases": [], "accesos": {}}, [
+        return {"proyecto": {}, "fases": [], "accesos": {}, "notas": []}, [
             f"sin avance del proyecto: {type(error).__name__}"
         ]
     phases: list[dict[str, Any]] = []
@@ -80,10 +80,17 @@ def read_progress(repository: Path) -> tuple[dict[str, Any], list[str]]:
         if acta and not (repository / str(acta)).is_file():
             warnings.append(f"no existe el acta de {phase.get('id')}: {acta}")
         phases.append(dict(phase))
+    notes: list[dict[str, Any]] = []
+    for note in raw.get("nota", []):
+        acta = note.get("acta")
+        if acta and not (repository / str(acta)).is_file():
+            warnings.append(f"no existe el acta de una nota: {acta}")
+        notes.append(dict(note))
     return {
         "proyecto": dict(raw.get("proyecto", {})),
         "fases": phases,
         "accesos": dict(raw.get("accesos", {})),
+        "notas": notes,
     }, warnings
 
 

@@ -462,7 +462,7 @@ def test_the_page_has_no_inline_code_or_styles_the_policy_would_block() -> None:
 
 def test_color_is_never_the_only_signal_in_the_page_words() -> None:
     text = _text("app.js")
-    assert "con teletransportes o choques" in text  # la forma del punto también lo dice
+    assert "con atascos o choques" in text  # la forma del punto también lo dice
     assert "Sin cohorte" in text
 
 
@@ -540,3 +540,31 @@ def test_a_quote_cannot_escape_from_an_attribute(tmp_path: Path) -> None:
     page = _render(tmp_path, world)["simulaciones"]
     assert 'data-malo="1"' not in page
     assert "><b>serie" not in page
+
+
+@needs_node
+def test_the_comparison_leads_with_the_chosen_plan_and_its_difference(tmp_path: Path) -> None:
+    world = _world()
+    actual = {
+        **world["corridas"][0],
+        "run_id": "run-x",
+        "semilla_sumo": 2001,
+        "etapa": "diagnostic",
+    }
+    world["corridas"].append(actual)
+    world["candidatos"][1].update({"elegible_finalistas": True, "ganador": True})
+    world["busquedas"][0].update({"estado_seleccion": "reference", "protocolo_id": "P"})
+    world["comparaciones"] = comparisons(
+        world["busquedas"],
+        world["candidatos"],
+        world["candidato_semillas"],
+        world["corridas"],
+        world["planes"],
+    )
+    page = _render(tmp_path, world)["comparacion"]
+    assert "Plan elegido" in page
+    assert "Diferencia" in page
+    # 70 frente a 100; el separador decimal depende del Intl de Node.
+    assert re.search("[-\N{MINUS SIGN}]30[.,]0", page)
+    assert "No es una comparación emparejada" not in page
+    assert "Más detalle para revisión técnica" in page

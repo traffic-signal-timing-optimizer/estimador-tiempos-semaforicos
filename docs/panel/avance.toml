@@ -57,10 +57,10 @@ acta = "docs/actas/2026-10-30-dev03-cierre.md"
 [[fase]]
 id = "DEV04"
 titulo = "Lectura de aforos"
-sirve_para = "Lector y normalización de conteos, probado con datos sintéticos."
+sirve_para = "Lector y normalización de conteos, probado con datos sintéticos. Cierre formal con acta el 2026-11-10; los conteos reales de Frutales aún no están."
 estado = "hecho"
-fecha = "2026-10-30"
-acta = "docs/actas/2026-10-30-dev04-aforos.md"
+fecha = "2026-11-10"
+acta = "docs/actas/2026-11-10-dev04-cierre.md"
 
 [[fase]]
 id = "DEV05"
@@ -145,10 +145,10 @@ acta = "docs/actas/2026-11-02-dev19-cierre.md"
 [[fase]]
 id = "DEV14"
 titulo = "Etiquetas por búsqueda"
-sirve_para = "Piloto: prueba 21 planes en SUMO para elegir uno de referencia."
+sirve_para = "Piloto: prueba 21 planes en SUMO para elegir uno de referencia. Desde el 2026-11-09 se elige con la regla C (selection-1.1.0)."
 estado = "hecho"
-fecha = "2026-11-03"
-acta = "docs/actas/2026-11-03-dev14-cierre.md"
+fecha = "2026-11-09"
+acta = "docs/actas/2026-11-09-dec06-regla-c.md"
 
 [[fase]]
 id = "DEV15"
@@ -208,3 +208,9 @@ id = "DEV27 a DEV30"
 titulo = "Reproducir, proteger y documentar"
 sirve_para = "Evidencia reproducible, validación y manual de operación."
 estado = "pendiente"
+
+# Notas que el panel muestra en una página (texto plano; el panel lo escapa al mostrarlo).
+[[nota]]
+pagina = "simulaciones"
+texto = "Este panel muestra la definición del protocolo tal como está guardada en la base: la del borrador de DEV14, que dice «cohorte completa o nada». La búsqueda de planes del piloto aplicó después la regla C (DEC06): las corridas en que algún vehículo no terminó cuentan con lo que ya acumularon, que es un mínimo de su demora real, y se clasifican según sus atascos, choques y vehículos sin terminar. La base no guarda esa regla en el protocolo; el acta la describe."
+acta = "docs/actas/2026-11-09-dec06-regla-c.md"
