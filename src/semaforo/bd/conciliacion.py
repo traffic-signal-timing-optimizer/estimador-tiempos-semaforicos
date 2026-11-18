@@ -22,6 +22,7 @@ es *no concluyente*. No escribe nada. Una diferencia no se corrige aquí: se inf
 """
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, cast
 
@@ -415,9 +416,13 @@ def _check_series(
     workspace: Path,
     runs: list[Row],
     found: _Found,
-    recomputed: dict[str, RunMetrics],
+    recompute: Callable[[Row], RunMetrics | None],
 ) -> int:
-    """Compara conteos y contenido por clave con los archivos de cada corrida."""
+    """Compara conteos y contenido por clave con los archivos de cada corrida.
+
+    ``recompute`` recalcula las métricas de una corrida justo antes de compararla: se usan y se
+    sueltan corrida por corrida (guardarlas todas juntas no cabe en memoria con miles de corridas).
+    """
     # Un valor por paso en cada arreglo por acceso: los pasos cuentan igual que antes (una fila por
     # paso). Se cuenta en las tablas porque esta conexión (la de carga) no lee las vistas.
     queue = _by_run(
@@ -442,6 +447,7 @@ def _check_series(
     legacy = 0
     for row in runs:
         run_id = str(row["run_id"])
+        recomputed = recompute(row)
         _check_events(connection, workspace, run_id, found)
         folder = workspace / METRICS / str(row["caso_id"]) / run_id
         if not folder.is_dir():
@@ -542,7 +548,7 @@ def _check_series(
             movement_expected,
             found,
         )
-        _check_vehicles(connection, workspace, run_id, metrics, recomputed.get(run_id), found)
+        _check_vehicles(connection, workspace, run_id, metrics, recomputed, found)
     return legacy
 
 
@@ -579,7 +585,6 @@ def reconcile(
     found = _Found()
     context = load_context(workspace, sources) if recompute else None
     recomputed = 0
-    recalculated: dict[str, RunMetrics] = {}
     legacy = 0
     files = 0
     runs: list[Row] = []
@@ -603,14 +608,18 @@ def reconcile(
                     "FROM simulacion.resultados_corrida WHERE artefacto_metricas_id IS NOT NULL",
                 )
             }
-            for row in runs:
+
+            def recompute_one(row: Row) -> RunMetrics | None:
+                nonlocal recomputed
                 result = stored.get(str(row["run_id"]))
-                if context is not None and result is not None:
-                    metrics = _recompute(context, row, result, found)
-                    if metrics is not None:
-                        recalculated[str(row["run_id"])] = metrics
-                        recomputed += 1
-            legacy = _check_series(connection, workspace, runs, found, recalculated)
+                if context is None or result is None:
+                    return None
+                metrics = _recompute(context, row, result, found)
+                if metrics is not None:
+                    recomputed += 1
+                return metrics
+
+            legacy = _check_series(connection, workspace, runs, found, recompute_one)
     except Inconcluso as stopped:
         return ReconcileReport(
             status="inconclusive",
