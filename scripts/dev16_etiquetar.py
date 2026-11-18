@@ -3,15 +3,23 @@
 Para cada escenario pedido hace la búsqueda de DEV14 con las condiciones de DEV16 F0 y publica su
 etiqueta en ``datos/derivados/referencias/``:
 
-- regla C (``selection-1.1.0``) y el protocolo ``CASO001_DEV16_DESARROLLO``: el borrador
-  ``docs/protocolo/borrador-dev16-regla-c.json`` con B = 40 (D6);
+- regla ``selection-1.2.0`` (la regla C con hasta 3 colapsos de 13 en los finalistas; PO,
+  2026-11-17, tras el lote de prueba) y el protocolo ``CASO001_DEV16_DESARROLLO_V2``: el borrador
+  ``docs/protocolo/borrador-dev16-regla-c.json`` con B = 40 (D6) y esa regla;
 - **menú común** (D5): todos los escenarios sortean los mismos planes (``menu_id``);
 - el plan actual como candidato que no consume B; sin Webster (DEC08).
 
-La bitácora de cada búsqueda va a ``datos/evidencia/dev16-desarrollo/<escenario>/``, con un
+La bitácora de cada búsqueda va a ``datos/evidencia/dev16-desarrollo-v2/<escenario>/``, con un
 ``resumen.json`` al terminar. Un escenario con resumen se salta; uno con bitácora a medias se
 continúa. Antes de cada escenario se miden la memoria y el disco (D9): con menos de 50 GB libres
 se detiene.
+
+El lote de prueba se hizo con la regla C (``selection-1.1.0``, protocolo
+``CASO001_DEV16_DESARROLLO``, en ``datos/evidencia/dev16-desarrollo/``) y queda como está. Un
+escenario de ese lote no se vuelve a simular: su bitácora se copia con la identidad nueva y la
+búsqueda la retoma. Las semillas se clasifican igual con las dos reglas y la búsqueda elige a los
+mismos finalistas; solo cambia cuántos colapsos tolera un finalista. La verificación final vuelve
+a medir todas las corridas.
 
 Uso, desde la raíz del proyecto (lote de prueba de F1, D7):
 
@@ -48,11 +56,12 @@ from semaforo.referencias.evaluation import (  # noqa: E402
     free_memory_gate,
     identity_digest,
     run_search,
+    search_identity,
 )
 from semaforo.referencias.evidence import verify_search_evidence  # noqa: E402
 from semaforo.referencias.label import publish_label, read_label  # noqa: E402
-from semaforo.referencias.search import generate_candidates  # noqa: E402
-from semaforo.referencias.selection import RULE_C_POLICY  # noqa: E402
+from semaforo.referencias.search import CandidateSet, generate_candidates  # noqa: E402
+from semaforo.referencias.selection import DEV16_DEVELOPMENT_POLICY  # noqa: E402
 from semaforo.simulacion.demand_inputs import (  # noqa: E402
     read_routes,
     read_scenario,
@@ -64,22 +73,32 @@ CASE = "caso-001"
 SCENARIO_SET = "20261117T163422Z_3db09ef1"
 SPLIT = "3db09ef1da43c93a"
 MENU_ID = "DEV16-DESARROLLO"
-PROTOCOL_ID = "CASO001_DEV16_DESARROLLO"
-PROTOCOL_FILE = "dev16-desarrollo.json"
+PROTOCOL_ID = "CASO001_DEV16_DESARROLLO_V2"
+PROTOCOL_FILE = "dev16-desarrollo-v2.json"
 DRAFT = ROOT / "docs" / "protocolo" / "borrador-dev16-regla-c.json"
 BUDGET = 40
 MIN_DISK_GB = 50
-EVIDENCE = Path("evidencia") / "dev16-desarrollo"
+EVIDENCE = Path("evidencia") / "dev16-desarrollo-v2"
+# El lote de prueba con la regla C: sus bitácoras se reutilizan sin volver a simular.
+PREVIOUS_EVIDENCE = Path("evidencia") / "dev16-desarrollo"
+POLICY = DEV16_DEVELOPMENT_POLICY
+NEWLINE = bytes([10])
 
 
 def dev16_protocol(data_root: Path) -> Protocol:
-    """El borrador con la regla C, con B = 40 y su propio nombre; se publica una sola vez."""
+    """El borrador con B = 40, la regla de desarrollo y su propio nombre; se publica una vez."""
     data: dict[str, Any] = json.loads(DRAFT.read_text(encoding="utf-8"))
     data["protocol_id"] = PROTOCOL_ID
     data["search_budget"] = BUDGET
+    data["alternate_censoring_rule"] = POLICY.rule_id
+    data["approval_reference"] = (
+        f"{data['approval_reference']}; {POLICY.rule_id} (hasta 3 colapsos de 13 en los "
+        "finalistas, solo desarrollo de DEV16): PO, 2026-11-17"
+    )
     data["metric_definition"] = data["metric_definition"].replace(
         "Borrador del equipo para desarrollo sintético (DEV16)",
-        "Protocolo de desarrollo de DEV16 (F0, D6: B = 40, menú común)",
+        "Protocolo de desarrollo de DEV16 (F0, D6: B = 40, menú común; F1: regla "
+        f"{POLICY.rule_id}, hasta 3 colapsos de 13 en los finalistas)",
         1,
     )
     protocol = parse_protocol(data)
@@ -119,7 +138,7 @@ def scenario_setup(
         inputs_root=data_root / "derivados" / "entradas",
         runs_root=data_root / "ejecuciones",
         sumo_options=pilot.SUMO_OPTIONS,
-        policy=RULE_C_POLICY,
+        policy=POLICY,
         sumo=binary,
     )
     current = {
@@ -144,6 +163,36 @@ def partitions(data_root: Path) -> dict[str, str]:
     return {item.scenario_id: item.partition for item in stored.split.assignments}
 
 
+def canonical(data: object) -> bytes:
+    """El mismo texto con que la búsqueda escribe cada línea de su bitácora."""
+    text = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return text.encode("utf-8") + NEWLINE
+
+
+def reuse_previous(
+    data_root: Path, scenario_id: str, setup: SearchSetup, candidates: CandidateSet, journal: Path
+) -> int:
+    """Copia la bitácora del lote de prueba con la identidad nueva; devuelve cuántas semillas trae.
+
+    Solo si el escenario no tiene bitácora nueva y la del lote de prueba existe. Se escribe
+    completa o no se escribe.
+    """
+    old = data_root / PREVIOUS_EVIDENCE / scenario_id / "bitacora.jsonl"
+    if journal.exists() or not old.exists():
+        return 0
+    # Se ignora una última línea sin terminar, como hace la búsqueda.
+    records = [json.loads(line) for line in old.read_bytes().split(NEWLINE)[:-1]]
+    header = {
+        "type": "header",
+        "identity": search_identity(setup, candidates, sumo_version(setup.sumo or find_sumo())),
+    }
+    lines = [header, *records[1:]]
+    temporary = journal.with_suffix(".tmp")
+    temporary.write_bytes(b"".join(canonical(line) for line in lines))
+    temporary.replace(journal)
+    return sum(1 for record in records if record["type"] == "seed")
+
+
 def label_one(  # noqa: PLR0913
     data_root: Path,
     scenario_id: str,
@@ -162,6 +211,9 @@ def label_one(  # noqa: PLR0913
         return dict(summary)
     folder.mkdir(parents=True, exist_ok=True)
     setup, candidates = scenario_setup(data_root, scenario_id, protocol, binary)
+    reused = reuse_previous(data_root, scenario_id, setup, candidates, folder / "bitacora.jsonl")
+    if reused:
+        print(f"{scenario_id}: {reused} simulaciones del lote de prueba, sin volver a correr")
     gate = free_memory_gate(min_memory_mb * pilot.MIB, lambda: memory_bytes()[1])
     started_at = datetime.now(UTC)
     started = time.perf_counter()
@@ -184,7 +236,7 @@ def label_one(  # noqa: PLR0913
         recompute=True,
     )
     winner = outcome.selection.winner
-    summary = {
+    summary: dict[str, object] = {
         "kind": "dev16_f1_etiqueta",
         "scenario_id": scenario_id,
         "partition": partition,
@@ -197,6 +249,7 @@ def label_one(  # noqa: PLR0913
         "protocol_id": protocol.protocol_id,
         "rule": outcome.selection.rule,
         "simulation_count": outcome.simulation_count,
+        "reused_from_test_batch": reused,
         "search_run_id": f"search-{identity_digest(outcome.identity)}",
         "label_folder": label_folder.relative_to(data_root).as_posix(),
         "label_id": label.label_id,
@@ -246,7 +299,7 @@ def main() -> int:
         raise SystemExit(f"no están en la partición: {', '.join(unknown)}")
     protocol = dev16_protocol(data_root)
     binary = find_sumo()
-    results = []
+    results: list[dict[str, object]] = []
     for scenario_id in wanted:
         free_gb = shutil.disk_usage(data_root).free / 1024**3
         if free_gb < MIN_DISK_GB:
