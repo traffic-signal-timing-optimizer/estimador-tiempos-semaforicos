@@ -19,6 +19,9 @@ Qué se hace con una semilla que tuvo incidentes lo dice una **política** (``In
   su demora; la semilla cuya corrida falló, no se pudo medir o tiene la zona incompleta no cuenta.
   Un candidato es elegible si todas sus semillas cuentan y los colapsos no pasan del máximo de la
   etapa: 0 en la búsqueda (3 semillas) y 1 al reevaluar a los finalistas (13 semillas).
+- ``DEV16_DEVELOPMENT_POLICY`` (``selection-1.2.0``, PO, 2026-11-17): la regla C con hasta 3
+  colapsos al reevaluar a los finalistas. Solo para el conjunto de desarrollo de DEV16; un
+  protocolo del experimento principal no puede declararla.
 
 Reglas comunes:
 
@@ -48,6 +51,8 @@ from semaforo.evaluacion.run_metrics import RunMetrics
 from semaforo.referencias.errors import ReferenciasError
 
 __all__ = [
+    "DEV16_DEVELOPMENT_POLICY",
+    "DEV16_DEVELOPMENT_SELECTION_RULE",
     "RULE_C_POLICY",
     "RULE_C_SELECTION_RULE",
     "SELECTION_RULE",
@@ -137,6 +142,18 @@ STRICT_POLICY = IncidentPolicy("selection-1.0.0", SELECTION_RULE, False, 0, 0, 0
 # 13 semillas» se aplica como 1 en los finalistas y ninguno en la búsqueda (valor de la búsqueda
 # pendiente de confirmar por el PO).
 RULE_C_POLICY = IncidentPolicy("selection-1.1.0", RULE_C_SELECTION_RULE, True, 1, 1, 0.01, 0, 1)
+# La regla C con hasta 3 colapsos al reevaluar a los finalistas: solo para el conjunto de
+# desarrollo de DEV16 (PO, 2026-11-17, tras el lote de prueba de F1). Los colapsos dependen sobre
+# todo de la semilla (atascos que empiezan dentro del cruce) y con 1 de 13 la mitad de los
+# escenarios quedaba sin referencia. El experimento principal no la admite (``cohort.py``).
+DEV16_DEVELOPMENT_SELECTION_RULE = RULE_C_SELECTION_RULE.replace(
+    "selection-1.1.0 (regla C de DEC06)",
+    "selection-1.2.0 (regla C de DEC06 para el desarrollo de DEV16)",
+    1,
+).replace("ni de 1 al reevaluar", "ni de 3 al reevaluar", 1)
+DEV16_DEVELOPMENT_POLICY = IncidentPolicy(
+    "selection-1.2.0", DEV16_DEVELOPMENT_SELECTION_RULE, True, 1, 1, 0.01, 0, 3
+)
 
 
 def policy_for_rule(rule: str) -> IncidentPolicy:
@@ -145,7 +162,7 @@ def policy_for_rule(rule: str) -> IncidentPolicy:
     Raises:
         ReferenciasError: INPUT_SCHEMA si ninguna política conocida tiene ese texto.
     """
-    for policy in (STRICT_POLICY, RULE_C_POLICY):
+    for policy in (STRICT_POLICY, RULE_C_POLICY, DEV16_DEVELOPMENT_POLICY):
         if policy.rule == rule:
             return policy
     raise ReferenciasError(

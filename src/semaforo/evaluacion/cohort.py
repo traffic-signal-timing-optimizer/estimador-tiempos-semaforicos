@@ -59,7 +59,11 @@ CENSORING_POLICY = "complete_cohort_or_no_label"
 # alternativa (``approved_alternative``): los identificadores de ``referencias/selection.py``. La
 # medición de la cohorte es la misma (sin media completa solo hay cota inferior); la regla decide
 # qué semillas cuentan.
-ALTERNATIVE_CENSORING_RULES = frozenset({"selection-1.1.0"})
+ALTERNATIVE_CENSORING_RULES = frozenset({"selection-1.1.0", "selection-1.2.0"})
+# Reglas admitidas solo en protocolos de desarrollo (``synthetic_fixture``): ``selection-1.2.0``
+# es la regla C con hasta 3 colapsos en los finalistas, para el conjunto de desarrollo de DEV16
+# (PO, 2026-11-17). Un protocolo del experimento principal no puede declararlas.
+DEVELOPMENT_ONLY_RULES = frozenset({"selection-1.2.0"})
 DelayStatus = Literal["complete", "censored", "empty"]
 DelaySource = Literal["sumo", "schedule"]
 
@@ -142,7 +146,15 @@ def require_supported(protocol: Protocol) -> None:
     if protocol.censoring_policy == CENSORING_POLICY:
         return
     if protocol.censoring_policy == "approved_alternative":
-        if protocol.alternate_censoring_rule in ALTERNATIVE_CENSORING_RULES:
+        rule = protocol.alternate_censoring_rule
+        if rule in DEVELOPMENT_ONLY_RULES and protocol.purpose == "main_experiment":
+            raise EvaluacionError(
+                ErrorCode.INPUT_SCHEMA,
+                f"la regla de censura {shown(rule)!r} es solo para desarrollo; el experimento "
+                "principal no la admite",
+                "alternate_censoring_rule",
+            )
+        if rule in ALTERNATIVE_CENSORING_RULES:
             return
         raise EvaluacionError(
             ErrorCode.INPUT_SCHEMA,
