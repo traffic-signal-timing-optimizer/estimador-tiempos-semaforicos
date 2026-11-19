@@ -21,13 +21,13 @@ from pathlib import Path
 from semaforo.app.model_commands import (
     MAX_WORKERS,
     BundleResult,
+    SeedRecord,
     freeze_model,
     package_model,
     select_model,
     train_model,
     verify_model,
 )
-from semaforo.aprendizaje.model_selection import SeedRecord
 from semaforo.cli.salida import emit, say, with_exit
 
 __all__ = ["add_model_commands", "run_model"]

@@ -76,6 +76,7 @@ from semaforo.simulacion.runner import find_sumo, sumo_version
 __all__ = [
     "MAX_WORKERS",
     "BundleResult",
+    "SeedRecord",
     "SelectResult",
     "SelectionConfig",
     "TrainResult",

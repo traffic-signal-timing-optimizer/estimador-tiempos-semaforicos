@@ -33,7 +33,7 @@ Un solo programa con 12 paquetes (ADR01). No son servicios: se comunican import�
 | `app` | Servicios que combinan paquetes; genera informes y panel | No lo importa nadie, salvo `cli` |
 | `bd` | Esquema, carga verificada, conciliación, huellas, respaldos y lectura del panel | Ningún módulo de cálculo lo importa |
 | `referencias` | Búsqueda de planes y comparadores (plan actual, Webster) | No importa `app`, `cli` ni `bd` |
-| `aprendizaje` | Hoy, particiones. Desde DEV16, entrenamiento | Igual; no puede leer la prueba para ajustar |
+| `aprendizaje` | Particiones (DEV12); conjunto, mediana, XGBoost y selección (DEV16); paquete del modelo con su dominio (DEV17) | Igual; no puede leer la prueba para ajustar |
 | `estimacion` | Vacío hasta DEV18 | No puede importar `simulacion`, `referencias` ni `evaluacion`: la consulta no ejecuta SUMO |
 | `evaluacion` | Cohorte y métricas desde las salidas de SUMO | Igual que `referencias` |
 | `datos` | Aforos, calidad y escenarios | Igual |
@@ -56,8 +56,9 @@ Un solo programa con 12 paquetes (ADR01). No son servicios: se comunican import�
 | `scenarios` | Generar escenarios controlados | DEV11 |
 | `splits` | Crear y comprobar particiones | DEV12 |
 | `bd` | Base y panel: 14 comandos (sección 4) | DEV31 |
+| `model` | Entrenar (`train`), elegir (`select`, usa SUMO), empaquetar (`package`), congelar (`freeze`) y abrir un paquete (`verify`) | DEV16 y DEV17 |
 
-La búsqueda y los comparadores aún no tienen comando: corren con guiones de `scripts/`. **Códigos de salida de `bd`:** 0 correcto; 2 entrada inválida; 3 falta una dependencia; 4 fallo de proceso; 5 difiere o está incompleta; 6 no concluyente o protocolo violado.
+La búsqueda y los comparadores aún no tienen comando: corren con guiones de `scripts/`. **Códigos de salida de `model`:** 0 hecho; 2 entrada inválida; 3 modelo incompatible o falta SUMO; 4 fallo de una simulación; 5 algo alterado, ruta no permitida o carpeta existente; 6 congelar sin el protocolo congelado. **Códigos de salida de `bd`:** 0 correcto; 2 entrada inválida; 3 falta una dependencia; 4 fallo de proceso; 5 difiere o está incompleta; 6 no concluyente o protocolo violado.
 
 ## 4. Cómo entran los datos a la base
 
