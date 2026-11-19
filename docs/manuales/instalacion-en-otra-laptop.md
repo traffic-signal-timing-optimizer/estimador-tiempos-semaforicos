@@ -57,6 +57,9 @@ Las librerías de Python **no se instalan a mano**: las instala `uv sync --froze
 | psycopg[binary] | 3.3.8 | conexión con PostgreSQL |
 | pydantic | 2.14.1 | validación de datos |
 | defusedxml | 0.7.1 | lectura segura de XML de SUMO |
+| xgboost | 3.4.1 | candidato de aprendizaje (DEV16) |
+| numpy | 2.5.4 | matrices de entrada de XGBoost |
+| scipy | 1.18.1 | la arrastra XGBoost |
 | pytest | 9.1.1 | pruebas |
 | hypothesis | 6.170.3 | pruebas con datos generados |
 | ruff | 0.17.1 | estilo y formato de código |
@@ -239,7 +242,7 @@ Compruebe las versiones:
 
 ```powershell
 .venv\Scripts\python.exe --version
-.venv\Scripts\python.exe -c "import psycopg, pydantic, defusedxml; print(psycopg.__version__, pydantic.VERSION, defusedxml.__version__)"
+.venv\Scripts\python.exe -c "import psycopg, pydantic, defusedxml, xgboost; print(psycopg.__version__, pydantic.VERSION, defusedxml.__version__, xgboost.__version__)"
 .venv\Scripts\ruff.exe --version
 .venv\Scripts\pytest.exe --version
 ```
@@ -356,7 +359,7 @@ Todas las pruebas se corren desde la carpeta raíz del proyecto.
 |---|---|---|
 | **T1. Código** | `git log -1 --oneline` | Muestra un commit de `main` (en el caso B, el mismo commit que en el origen) |
 | **T2. Python** | `.venv\Scripts\python.exe --version` | `Python 3.12.3` |
-| **T3. Librerías** | `.venv\Scripts\python.exe -c "import psycopg, pydantic, defusedxml; print(psycopg.__version__, pydantic.VERSION, defusedxml.__version__)"` | `3.3.8 2.14.1 0.7.1` |
+| **T3. Librerías** | `.venv\Scripts\python.exe -c "import psycopg, pydantic, defusedxml, xgboost; print(psycopg.__version__, pydantic.VERSION, defusedxml.__version__, xgboost.__version__)"` | `3.3.8 2.14.1 0.7.1 3.4.1` |
 | **T4. Diagnóstico** | `.venv\Scripts\python.exe -m semaforo doctor --workspace datos` | `Diagnóstico todo bien`, código **0** |
 | **T5. SUMO** | `& "$env:SUMO_HOME\bin\sumo.exe" --version` | `Eclipse SUMO sumo Version 1.27.1` |
 | **T6. Red** | `.venv\Scripts\python.exe -m semaforo bd verificar --red --sin-referencia --hba "C:\Program Files\PostgreSQL\17\data\pg_hba.conf"` | `reglas ... aislada`, código **0** |

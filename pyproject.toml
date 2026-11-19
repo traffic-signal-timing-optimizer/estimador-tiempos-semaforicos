@@ -8,7 +8,15 @@ dependencies = [
     # Conector de PostgreSQL (DEV31 F3). Versión exacta: viene de PyPI oficial con sus huellas en uv.lock.
     "psycopg[binary]==3.3.8",
     "pydantic>=2,<3",
+    # Candidato de aprendizaje (DEV16 F3, ADR05 y D16 de F0). Versiones exactas, de PyPI oficial,
+    # con sus huellas en uv.lock. numpy 2.5.4 y no 2.5.5: la 2.5.5 tenía 4 días al fijarla.
+    "numpy==2.5.4",
+    "xgboost==3.4.1",
 ]
+
+[tool.uv]
+# scipy la arrastra xgboost; se fija también su versión exacta (D16).
+constraint-dependencies = ["scipy==1.18.1"]
 
 [dependency-groups]
 dev = [

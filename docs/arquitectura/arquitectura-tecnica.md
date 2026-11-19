@@ -15,7 +15,8 @@ Cómo está construido el programa. Estado al 2026-11-08, esquema `sql-afadf606c
 | psycopg | 3.3.8 | `pyproject.toml` y `uv.lock` |
 | SUMO | 1.27.1 | Lo revisa `doctor`; cada manifiesto guarda la versión |
 | PostgreSQL | 17.9 | Cada carga guarda la versión (`control.cargas`) |
-| XGBoost | Sin instalar | Se fija en DEV16 con una prueba de instalación (ADR05, ADR08) |
+| XGBoost | 3.4.1 | `pyproject.toml` y `uv.lock`; fijado en DEV16 F3 tras una prueba de instalación (ADR05, ADR08) |
+| numpy y scipy | 2.5.4 y 1.18.1 | `pyproject.toml` (numpy) y `[tool.uv]` (scipy, que arrastra XGBoost); `uv.lock` |
 | Pruebas y calidad | pytest 9.1.1, hypothesis 6.170.3, ruff 0.17.1, pyright 1.1.414 | `uv.lock` |
 
 ## 2. Paquetes y dependencias
