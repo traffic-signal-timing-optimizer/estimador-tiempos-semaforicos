@@ -28,7 +28,7 @@ from pathlib import Path
 
 from semaforo.simulacion.resources import total_memory_bytes
 
-__all__ = ["PROJECT_ROOT", "capture_environment"]
+__all__ = ["PROJECT_ROOT", "capture_environment", "process_environment"]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 GIT_TIMEOUT_S = 10.0
@@ -161,3 +161,18 @@ def capture_environment(
     """
     variables = os.environ if environ is None else environ
     return {**_code(root), **_machine(), **_location(variables)}
+
+
+def process_environment(
+    root: Path = PROJECT_ROOT, environ: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Lo de ``capture_environment`` más la versión de Python y el sistema operativo.
+
+    Para los procesos que no corren SUMO, como un entrenamiento: DEV16 no guardaba esos dos datos
+    (pendiente P3, resuelto en DEV17). Usa las mismas claves que el manifiesto de una corrida.
+    """
+    return {
+        "python": platform.python_version(),
+        "os": f"{platform.system()} {platform.release()}",
+        **capture_environment(root, environ),
+    }

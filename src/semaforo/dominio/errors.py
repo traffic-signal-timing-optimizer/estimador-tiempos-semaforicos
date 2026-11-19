@@ -10,6 +10,9 @@ class ErrorCode(StrEnum):
     códigos de dominio del diseño técnico. PATH_NOT_ALLOWED, RUN_EXISTS y DEPENDENCY_MISSING los
     añade DEV00: rutas fuera de la carpeta permitida o enlaces, una ejecución que ya existe o que
     otro proceso está escribiendo, y una dependencia externa (SUMO) que no se encuentra.
+    OUT_OF_DOMAIN y MODEL_INCOMPATIBLE (también del diseño técnico) llegan con el paquete del
+    modelo (DEV17): una demanda fuera de los límites del caso, y un paquete hecho para otro caso,
+    otras reglas u otro orden de entradas y salidas.
     """
 
     INPUT_SCHEMA = "INPUT_SCHEMA"
@@ -20,6 +23,8 @@ class ErrorCode(StrEnum):
     PATH_NOT_ALLOWED = "PATH_NOT_ALLOWED"
     RUN_EXISTS = "RUN_EXISTS"
     DEPENDENCY_MISSING = "DEPENDENCY_MISSING"
+    OUT_OF_DOMAIN = "OUT_OF_DOMAIN"
+    MODEL_INCOMPATIBLE = "MODEL_INCOMPATIBLE"
 
 
 class DomainError(Exception):

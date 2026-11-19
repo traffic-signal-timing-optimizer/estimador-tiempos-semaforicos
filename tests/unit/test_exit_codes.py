@@ -10,7 +10,9 @@ from semaforo.dominio.errors import ErrorCode
 # 5 fallo de integridad o autorización de ruta.
 EXPECTED = {
     ErrorCode.INPUT_SCHEMA: 2,
+    ErrorCode.OUT_OF_DOMAIN: 2,
     ErrorCode.DEPENDENCY_MISSING: 3,
+    ErrorCode.MODEL_INCOMPATIBLE: 3,
     ErrorCode.SIM_FAILED: 4,
     ErrorCode.SIM_TIMEOUT: 4,
     ErrorCode.OUTPUT_INVALID: 4,

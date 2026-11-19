@@ -4,6 +4,9 @@ salida»).
 0 operación completada; 2 sintaxis o archivo/esquema inválido; 3 artefacto incompatible o
 dependencia faltante; 4 fallo de proceso o tiempo agotado; 5 fallo de integridad o ruta no
 permitida. El 1 es un error interno.
+
+OUT_OF_DOMAIN sale con 2 cuando un comando no puede seguir con esa demanda. Una consulta que
+registra el rechazo como respuesta termina con 0 (diseño técnico): eso lo decide la consulta.
 """
 
 from semaforo.dominio.errors import ErrorCode
@@ -13,7 +16,9 @@ __all__ = ["EXIT_CODES", "INTERNAL_ERROR_EXIT", "exit_code_for"]
 INTERNAL_ERROR_EXIT = 1
 EXIT_CODES: dict[ErrorCode, int] = {
     ErrorCode.INPUT_SCHEMA: 2,
+    ErrorCode.OUT_OF_DOMAIN: 2,
     ErrorCode.DEPENDENCY_MISSING: 3,
+    ErrorCode.MODEL_INCOMPATIBLE: 3,
     ErrorCode.SIM_FAILED: 4,
     ErrorCode.SIM_TIMEOUT: 4,
     ErrorCode.OUTPUT_INVALID: 4,
