@@ -169,15 +169,15 @@ acta = "docs/actas/2026-11-08-dev31-cierre.md"
 [[fase]]
 id = "DEV16"
 titulo = "Entrenar la mediana y XGBoost"
-sirve_para = "Primer modelo con el corpus sintético. F0 hecha el 2026-11-17 (decisiones); F1 cerrada el 2026-11-19 (40 escenarios etiquetados, base conciliada); F2 hecha el 2026-11-19 (conjunto de desarrollo y mediana); F3 hecha el 2026-11-19 (XGBoost 3.4.1, validación cruzada y modelo repetible); F4 hecha el 2026-11-19 (312 simulaciones de validación: empate, gana la mediana por costo; todo cargado en la base, conciliada sin diferencias); F5 hecha el 2026-11-19 (seguridad, ensayos de daño e inspección; se cumplen las 9 condiciones de aceptación). Espera el visto bueno del PO para cerrarse."
-estado = "en_curso"
+sirve_para = "Primer modelo con el corpus sintético. F0 hecha el 2026-11-17 (decisiones); F1 cerrada el 2026-11-19 (40 escenarios etiquetados, base conciliada); F2 hecha el 2026-11-19 (conjunto de desarrollo y mediana); F3 hecha el 2026-11-19 (XGBoost 3.4.1, validación cruzada y modelo repetible); F4 hecha el 2026-11-19 (312 simulaciones de validación: empate, gana la mediana por costo; todo cargado en la base, conciliada sin diferencias); F5 hecha el 2026-11-19 (seguridad, ensayos de daño e inspección; se cumplen las 9 condiciones de aceptación). Cerrada por el PO el 2026-11-19: ganó la mediana."
+estado = "hecho"
 fecha = "2026-11-19"
 acta = "docs/actas/2026-11-19-dev16-f5-cierre.md"
 
 [[fase]]
 id = "DEV17 a DEV18"
 titulo = "Empaquetar el modelo y consultarlo"
-sirve_para = "El modelo propone tiempos y las reglas los corrigen."
+sirve_para = "El modelo propone tiempos y las reglas los corrigen. DEV17: plan entregado al PO el 2026-11-19, espera su aprobación."
 estado = "pendiente"
 
 [[fase]]
