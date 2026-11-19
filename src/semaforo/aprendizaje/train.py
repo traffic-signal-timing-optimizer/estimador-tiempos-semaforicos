@@ -67,6 +67,7 @@ SHORT_HASH_CHARS = 8
 ID_HASH_CHARS = 16
 MAX_FILE_BYTES = 4 * 1024 * 1024
 ALL = "all"
+Algorithm = Literal["median", "xgboost"]
 
 
 class MedianModel(FrozenModel):
@@ -122,7 +123,7 @@ class TrainingRecord(FrozenModel):
     training_id: str
     model_id: str
     dataset_id: str
-    algorithm: Literal["median"] = "median"
+    algorithm: Algorithm = "median"
     configuration: dict[str, object]
     seed: int | None
     fit_partitions: list[Literal["train"]]
@@ -146,7 +147,7 @@ class TrainingManifest(FrozenModel):
     model_id: str
     dataset_id: str
     case_id: str
-    algorithm: Literal["median"]
+    algorithm: Algorithm
     files: dict[str, str]
 
 
@@ -354,7 +355,7 @@ def read_training(folder: Path) -> StoredTraining:
             válido o no coincide con su manifiesto; HASH_MISMATCH si un archivo cambió.
     """
     manifest = read_verified(folder, MANIFEST_FILE, TrainingManifest, lambda m: m.files)
-    if set(manifest.files) != {MODEL_FILE, TRAINING_FILE}:
+    if manifest.algorithm != "median" or set(manifest.files) != {MODEL_FILE, TRAINING_FILE}:
         raise TrazabilidadError(
             ErrorCode.INPUT_SCHEMA, "el manifiesto no lista el modelo y su registro", MANIFEST_FILE
         )
