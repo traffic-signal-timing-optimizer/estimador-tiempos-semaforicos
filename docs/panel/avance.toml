@@ -177,8 +177,10 @@ acta = "docs/actas/2026-11-19-dev16-f5-cierre.md"
 [[fase]]
 id = "DEV17 a DEV18"
 titulo = "Empaquetar el modelo y consultarlo"
-sirve_para = "El modelo propone tiempos y las reglas los corrigen. DEV17: plan entregado al PO el 2026-11-19, espera su aprobación."
-estado = "pendiente"
+sirve_para = "El modelo propone tiempos y las reglas los corrigen. DEV17 (paquete del modelo): F0 aprobada por el PO el 2026-11-19; acepta cualquier demanda del caso y avisa si el modelo no la conoce."
+estado = "en_curso"
+fecha = "2026-11-19"
+acta = "docs/actas/2026-11-19-dev17-f0-decisiones.md"
 
 [[fase]]
 id = "DEV20 a DEV21"
