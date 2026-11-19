@@ -98,7 +98,8 @@ def check_columns(unit: Unit) -> None:
         required = {c.nombre for c in table.columnas if not c.nulo} - {"carga_id"}
         for row in rows:
             assert set(row) <= names, (table_name, set(row) - names)
-            assert required <= set(row), (table_name, required - set(row))
+            empty = {name for name in required if row.get(name) is None}
+            assert not empty, (table_name, empty)
 
 
 def test_the_three_kinds_are_discovered_in_order(tmp_path: Path) -> None:

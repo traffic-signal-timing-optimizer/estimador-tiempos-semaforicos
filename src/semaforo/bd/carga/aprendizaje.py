@@ -135,6 +135,18 @@ def dataset_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], C
 # --- entrenamiento --------------------------------------------------------------------------------
 
 
+NOT_RECORDED = "no registrado en el entrenamiento"
+
+
+def _with_required(environment: Mapping[str, str]) -> dict[str, str]:
+    """El entorno de un entrenamiento con las dos columnas que la base exige.
+
+    El registro de DEV16 F2 y F3 guarda el commit, el equipo y la memoria, pero no la versión de
+    Python ni el sistema operativo. No se inventan: quedan como «no registrado».
+    """
+    return {"python": NOT_RECORDED, "os": NOT_RECORDED, **environment}
+
+
 def _training_manifest(workspace: Path, folder: str) -> tuple[FileRecord, TrainingManifest]:
     record, data = read_file(workspace, DATA_ROOT, f"{folder}/{MANIFEST}", "manifest")
     return record, TrainingManifest.model_validate_json(data)
@@ -188,7 +200,7 @@ def training_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], 
         {"conjunto_id": record.dataset_id},
         f"falta el conjunto {record.dataset_id}",
     )
-    environment = entorno_row(record.environment)
+    environment = entorno_row(_with_required(record.environment))
     unit.add("control.entornos", environment, record_file)
     unit.add(
         "aprendizaje.entrenamientos",
