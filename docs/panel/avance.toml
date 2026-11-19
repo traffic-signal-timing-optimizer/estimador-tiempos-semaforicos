@@ -169,10 +169,10 @@ acta = "docs/actas/2026-11-08-dev31-cierre.md"
 [[fase]]
 id = "DEV16"
 titulo = "Entrenar la mediana y XGBoost"
-sirve_para = "Primer modelo con el corpus sintético. F0 hecha el 2026-11-17 (decisiones); F1 cerrada el 2026-11-19 (40 escenarios etiquetados, base conciliada); F2 espera la orden del PO."
+sirve_para = "Primer modelo con el corpus sintético. F0 hecha el 2026-11-17 (decisiones); F1 cerrada el 2026-11-19 (40 escenarios etiquetados, base conciliada); F2 hecha el 2026-11-19 (conjunto de desarrollo y mediana); F3 espera la orden del PO."
 estado = "en_curso"
 fecha = "2026-11-19"
-acta = "docs/actas/2026-11-19-dev16-f1-cierre.md"
+acta = "docs/actas/2026-11-19-dev16-f2-conjunto-y-mediana.md"
 
 [[fase]]
 id = "DEV17 a DEV18"
