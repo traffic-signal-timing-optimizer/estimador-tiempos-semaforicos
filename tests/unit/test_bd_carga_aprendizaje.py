@@ -20,7 +20,8 @@ import pytest
 from learning_tools import NOW, PROTOCOL, SEEDS, labels_for_all, simulate
 from scenario_tools import publish_set, the_case
 from semaforo.aprendizaje.boosting import XGBoostConfig, publish_xgboost, train_xgboost
-from semaforo.aprendizaje.dataset import build_dataset, publish_dataset
+from semaforo.aprendizaje.bundle import build_bundle, publish_bundle
+from semaforo.aprendizaje.dataset import build_dataset, publish_dataset, read_dataset
 from semaforo.aprendizaje.model_selection import (
     CandidateInfo,
     ModelSelection,
@@ -32,10 +33,16 @@ from semaforo.aprendizaje.split_store import publish_split, read_split
 from semaforo.aprendizaje.splits import PROVISIONAL_POLICY
 from semaforo.aprendizaje.train import publish_training, train_median
 from semaforo.bd import diseno
-from semaforo.bd.carga.aprendizaje import dataset_unit, selection_unit, training_unit
+from semaforo.bd.carga.aprendizaje import (
+    bundle_unit,
+    dataset_unit,
+    selection_unit,
+    training_unit,
+)
 from semaforo.bd.carga.fuentes import discover
 from semaforo.bd.carga.modelo import CargaError, Unit
 from semaforo.datos.scenario_set import read_scenario_set
+from semaforo.dominio.errors import DomainError
 from semaforo.dominio.feasibility import prepare
 from semaforo.trazabilidad.hashing import sha256_bytes
 
@@ -183,3 +190,64 @@ def test_a_selection_without_a_winner_is_not_loaded(tmp_path: Path) -> None:
     assert folder != folders["selection"]
     with pytest.raises(CargaError, match="no eligió"):
         selection_unit(workspace, folder, CASES)
+
+
+# --- paquetes (DEV17 F4) -------------------------------------------------------------------------
+
+
+def with_bundles(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """``datos/`` de ``published`` más el paquete de la mediana y el de XGBoost."""
+    workspace, folders, _ = published(tmp_path)
+    data = read_dataset(workspace / folders["dataset"]).dataset
+    for name in ("median", "xgboost"):
+        bundle = build_bundle(the_case(), data, workspace / folders[name])
+        stored = publish_bundle(workspace, bundle, {"commit": "abc"}, clock=lambda: NOW)
+        folders[f"bundle_{name}"] = stored.folder.relative_to(workspace).as_posix()
+    return workspace, folders
+
+
+def test_bundles_are_discovered_after_the_selection(tmp_path: Path) -> None:
+    workspace, folders = with_bundles(tmp_path)
+    kinds = [item.kind for item in discover(workspace).items]
+    assert kinds.index("selection") < kinds.index("bundle")
+    found = {s.folder for s in discover(workspace).of("bundle")}
+    assert found == {folders["bundle_median"], folders["bundle_xgboost"]}
+
+
+@pytest.mark.parametrize(("name", "files"), [("median", 4), ("xgboost", 6)])
+def test_the_bundle_unit(tmp_path: Path, name: str, files: int) -> None:
+    workspace, folders = with_bundles(tmp_path)
+    unit = bundle_unit(workspace, folders[f"bundle_{name}"], CASES)
+    check_columns(unit)
+    assert len(unit.files) == files  # manifiesto, contrato, dominio y archivos del modelo
+    (row,) = unit.rows["aprendizaje.modelos"]
+    assert str(row["modelo_id"]).startswith(f"bundle-{name}-")
+    assert row["estado_manifiesto"] == "draft"
+    assert row["huella_paquete"] is not None
+    domain = row["dominio"]
+    assert isinstance(domain, dict)
+    assert domain["learned_from"] == "train"  # pyright: ignore[reportUnknownMemberType]
+    assert [need.table for need in unit.needs] == ["aprendizaje.entrenamientos"]
+
+
+def test_a_bundle_row_is_new_and_keeps_the_dev16_rows(tmp_path: Path) -> None:
+    workspace, folders = with_bundles(tmp_path)
+    selection = selection_unit(workspace, folders["selection"], CASES)
+    old = {row["modelo_id"] for row in selection.rows["aprendizaje.modelos"]}
+    new = {
+        bundle_unit(workspace, folders[f"bundle_{n}"], CASES).rows["aprendizaje.modelos"][0][
+            "modelo_id"
+        ]
+        for n in ("median", "xgboost")
+    }
+    assert old.isdisjoint(new)
+    assert all(row["dominio"] is None for row in selection.rows["aprendizaje.modelos"])
+
+
+def test_an_altered_bundle_is_not_loaded(tmp_path: Path) -> None:
+    workspace, folders = with_bundles(tmp_path)
+    domain = workspace / folders["bundle_median"] / "dominio.json"
+    domain.chmod(0o644)
+    domain.write_bytes(domain.read_bytes() + b" ")
+    with pytest.raises(DomainError):
+        bundle_unit(workspace, folders["bundle_median"], CASES)

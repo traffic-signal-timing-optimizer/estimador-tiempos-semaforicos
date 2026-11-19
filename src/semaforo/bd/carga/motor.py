@@ -30,7 +30,12 @@ from psycopg.types.json import Jsonb
 
 from semaforo.aprendizaje.split_store import StoredSplit, read_split
 from semaforo.bd.candado import try_exclusive
-from semaforo.bd.carga.aprendizaje import dataset_unit, selection_unit, training_unit
+from semaforo.bd.carga.aprendizaje import (
+    bundle_unit,
+    dataset_unit,
+    selection_unit,
+    training_unit,
+)
 from semaforo.bd.carga.caso import (
     case_unit,
     protocol_unit,
@@ -147,6 +152,7 @@ FAST_SKIP = frozenset(
         "dataset",
         "training",
         "selection",
+        "bundle",
         "milestone",
         "decision",
     }
@@ -757,8 +763,13 @@ def _comparators(run: _Run) -> None:
 
 
 def _learning(run: _Run) -> None:
-    """Conjunto, entrenamientos y selección de DEV16, en ese orden (cada uno espera al anterior)."""
-    builders = {"dataset": dataset_unit, "training": training_unit, "selection": selection_unit}
+    """Conjunto, entrenamientos y selección (DEV16) y paquetes (DEV17), en ese orden."""
+    builders = {
+        "dataset": dataset_unit,
+        "training": training_unit,
+        "selection": selection_unit,
+        "bundle": bundle_unit,
+    }
     for kind, build in builders.items():
         if not run.wanted(kind):
             continue

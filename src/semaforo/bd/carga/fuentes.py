@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from semaforo.aprendizaje.bundle import BUNDLES
 from semaforo.aprendizaje.dataset import DATASETS
 from semaforo.aprendizaje.model_selection import SELECTIONS
 from semaforo.aprendizaje.split_store import SPLITS
@@ -56,6 +57,7 @@ KINDS = (
     "dataset",
     "training",
     "selection",
+    "bundle",
     "milestone",
     "decision",
 )
@@ -193,6 +195,8 @@ def discover(workspace: Path) -> Sources:
     items += _folders(workspace, "dataset", DATASETS, "conjunto_aprendizaje")
     items += _folders(workspace, "training", TRAININGS, "entrenamiento")
     items += _folders(workspace, "selection", SELECTIONS, "seleccion")
+    # El paquete del modelo (DEV17), después de la selección.
+    items += _folders(workspace, "bundle", BUNDLES, "paquete")
     for kind, family, label in (
         ("milestone", MILESTONES, "hito"),
         ("decision", DECISIONS, "decision"),

@@ -1,4 +1,4 @@
-"""Unidades del aprendizaje: conjunto, entrenamientos y selección (DEV16 F4; D10 de F0).
+"""Unidades del aprendizaje: conjunto, entrenamientos, selección (DEV16) y paquetes (DEV17).
 
 - **Conjunto** (``datos/derivados/conjuntos/<caso>/<carpeta>``): ``aprendizaje.conjuntos`` y una
   fila de ``conjunto_etiquetas`` por etiqueta de entrenamiento o validación que entra (la base
@@ -11,6 +11,9 @@
   (``modelos``, en borrador hasta el paquete de DEV17), su error por escenario de validación antes y
   después de la corrección, sus métricas de validación (error, factibilidad, cobertura, rechazos y
   fallos, con numerador y denominador) y la decisión (``seleccion``). Espera a los entrenamientos.
+- **Paquete** (``datos/derivados/paquetes/<caso>/<carpeta>``, DEV17 F4): una fila nueva de
+  ``modelos`` con el identificador del paquete, su dominio y la huella del paquete. Espera a su
+  entrenamiento.
 
 Cada archivo que da filas se lee una vez, se comprueba con la huella de su manifiesto y las filas
 salen de esos mismos bytes. Antes se lee la carpeta entera con su lector oficial.
@@ -21,6 +24,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from semaforo.aprendizaje.boosting import CROSS_VALIDATION_FILE, read_xgboost
+from semaforo.aprendizaje.bundle import (
+    DOMAIN_FILE,
+    MODEL_MANIFEST_FILE,
+    BundleManifest,
+    ModelManifest,
+    read_bundle,
+)
 from semaforo.aprendizaje.dataset import DATASET_FILE, DATASETS, Dataset, read_dataset
 from semaforo.aprendizaje.model_selection import (
     ALL,
@@ -52,7 +62,7 @@ from semaforo.bd.carga.modelo import (
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import DomainError, ErrorCode
 
-__all__ = ["ALGORITHMS", "dataset_unit", "selection_unit", "training_unit"]
+__all__ = ["ALGORITHMS", "bundle_unit", "dataset_unit", "selection_unit", "training_unit"]
 
 MANIFEST = "manifiesto.json"
 # Los nombres de algoritmo de la base (esquema de DEV31).
@@ -509,3 +519,80 @@ def _dataset_shape(workspace: Path, selection: ModelSelection) -> tuple[list[str
     raise CargaError(
         ErrorCode.INPUT_SCHEMA, f"falta el conjunto {selection.dataset_id}", selection.dataset_id
     )
+
+
+# --- paquete (DEV17) ------------------------------------------------------------------------------
+
+
+def _file_kind(name: str) -> str:
+    if name == MODEL_MANIFEST_FILE:
+        return "model_manifest"
+    if name == DOMAIN_FILE:
+        return "domain"
+    return "model" if name == MODEL_FILE else "booster"
+
+
+def bundle_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+    """La unidad de un paquete del modelo publicado (DEV17 F4; D4 de F0).
+
+    Da una fila **nueva** de ``aprendizaje.modelos``, con el identificador del paquete, su dominio y
+    la huella del paquete completo. Las filas de DEV16 (los modelos en borrador de la selección) no
+    se tocan. Espera a su entrenamiento.
+    """
+    manifest, data = read_file(workspace, DATA_ROOT, f"{folder}/{MANIFEST}", "manifest")
+    listed = BundleManifest.model_validate_json(data)
+    contract_record, contract_data = read_file(
+        workspace,
+        DATA_ROOT,
+        f"{folder}/{MODEL_MANIFEST_FILE}",
+        "model_manifest",
+        expected=listed.files[MODEL_MANIFEST_FILE],
+        manifest=manifest.artifact_id,
+    )
+    contract = ModelManifest.model_validate_json(contract_data)
+    _case(cases, contract.case_id, contract.case_version, folder)
+    stored = read_bundle(workspace / folder, cases[(contract.case_id, contract.case_version)])
+    if stored.bundle.manifest != contract or stored.manifest != listed:
+        raise CargaError(ErrorCode.HASH_MISMATCH, "el paquete cambió mientras se leía", folder)
+    unit = Unit(key=f"paquete:{folder}", kind="bundle")
+    unit.add_file(manifest)
+    unit.add_file(contract_record)
+    for name in [DOMAIN_FILE, *sorted(stored.bundle.model_files)]:
+        unit.add_file(
+            verified_record(
+                workspace,
+                DATA_ROOT,
+                f"{folder}/{name}",
+                _file_kind(name),
+                listed.files[name],
+                manifest.artifact_id,
+            )
+        )
+    unit.need(
+        "aprendizaje.entrenamientos",
+        {"entrenamiento_id": contract.training_run_id},
+        f"falta el entrenamiento {contract.training_run_id}",
+    )
+    unit.add(
+        "aprendizaje.modelos",
+        {
+            "modelo_id": contract.model_id,
+            "estado_manifiesto": contract.status,
+            "caso_id": contract.case_id,
+            "caso_version": contract.case_version,
+            "algoritmo": contract.algorithm,
+            "orden_entradas": contract.feature_order,
+            "orden_tramos_variables": contract.variable_slot_order,
+            "version_reglas": contract.rules_version,
+            "particion_id": contract.split_id,
+            "conjunto_id": contract.dataset_id,
+            "entrenamiento_id": contract.training_run_id,
+            "particiones_entrenamiento": list(contract.training_partitions),
+            "archivos": {f"{folder}/{name}": sha for name, sha in sorted(listed.files.items())},
+            "entorno": contract.environment,
+            "dominio": stored.bundle.domain.model_dump(mode="json"),
+            "huella_paquete": listed.package_sha256,
+        },
+        contract_record,
+    )
+    return unit

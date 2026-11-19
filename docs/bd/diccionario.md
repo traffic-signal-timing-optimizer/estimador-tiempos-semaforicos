@@ -3065,7 +3065,7 @@ erDiagram
 - **Qué guarda:** Paquete del modelo entrenado. Su congelamiento es un hito; el paquete no cambia.
 - **Grano:** Una fila por modelo
 - **Origen:** model_manifest (contrato) y paquete del modelo (DEV17)
-- **Estado de la fuente:** existe desde DEV16 F4 en borrador (sin dominio ni huella de paquete); paquete pendiente DEV17
+- **Estado de la fuente:** existe desde DEV16 F4 (modelos de la selección, en borrador, sin dominio ni huella de paquete); desde DEV17 F4, una fila más por paquete, con su dominio y la huella del paquete
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
