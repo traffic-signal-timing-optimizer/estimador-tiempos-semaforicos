@@ -2901,7 +2901,7 @@ erDiagram
 - **Qué guarda:** Conjunto de datos de entrenamiento: qué etiquetas, de qué partición y en qué orden de variables.
 - **Grano:** Una fila por conjunto
 - **Origen:** Pendiente DEV16. Campos según model_manifest (dataset_id, feature_order, variable_slot_order) y 01_Diseno_tecnico «Aprendizaje y selección».
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4 (conjunto de desarrollo publicado en F2)
 - **Filas estimadas en DEV16:** pocas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
@@ -2931,7 +2931,7 @@ erDiagram
 - **Qué guarda:** Qué etiquetas entran a cada conjunto. La base impide meter una etiqueta de prueba.
 - **Grano:** Una fila por conjunto y etiqueta
 - **Origen:** Pendiente DEV16 (artefacto del conjunto).
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4 (conjunto de desarrollo publicado en F2)
 - **Filas estimadas en DEV16:** unas 40
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** Solo se admiten etiquetas de entrenamiento o validación; el disparador rechaza las de prueba.
@@ -2953,7 +2953,7 @@ erDiagram
 - **Qué guarda:** Cada entrenamiento: algoritmo, configuración, semilla, versiones y costo inicial (I7).
 - **Grano:** Una fila por entrenamiento
 - **Origen:** Pendiente DEV16. Campos según model_manifest (training_run_id, algorithm, training_partitions) y protocol (refit_policy).
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4 (mediana de F2 y XGBoost de F3)
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
@@ -3008,7 +3008,7 @@ erDiagram
 - **Qué guarda:** Métricas de cada entrenamiento por partición: error (I5), factibilidad y cobertura (I4), con numerador y denominador.
 - **Grano:** Una fila por entrenamiento, asignación, métrica y alcance
 - **Origen:** Pendiente DEV16 y DEV25. Definiciones de I4 e I5 en 03_Pruebas_y_operacion.md.
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4 (error en entrenamiento; métricas de validación de la selección)
 - **Filas estimadas en DEV16:** cientos
 - **Cegado de la prueba:** Sí. Las filas de prueba se ocultan hasta abrir la prueba de su partición (`particion_id,asignacion`).
 - **Visible porque:** No aplica.
@@ -3037,7 +3037,7 @@ erDiagram
 - **Qué guarda:** Error de cada modelo en cada escenario y salida, antes y después de la corrección.
 - **Grano:** Una fila por modelo, escenario y salida
 - **Origen:** Pendiente DEV16 y DEV20.
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4 (escenarios de validación de la selección)
 - **Filas estimadas en DEV16:** cientos
 - **Cegado de la prueba:** Sí. Se ocultan las filas cuyo escenario (`escenario_id`) es de una prueba no abierta.
 - **Visible porque:** No aplica.
@@ -3065,7 +3065,7 @@ erDiagram
 - **Qué guarda:** Paquete del modelo entrenado. Su congelamiento es un hito; el paquete no cambia.
 - **Grano:** Una fila por modelo
 - **Origen:** model_manifest (contrato) y paquete del modelo (DEV17)
-- **Estado de la fuente:** pendiente DEV16 y DEV17
+- **Estado de la fuente:** existe desde DEV16 F4 en borrador (sin dominio ni huella de paquete); paquete pendiente DEV17
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
@@ -3099,7 +3099,7 @@ erDiagram
 - **Qué guarda:** Decisión de elegir un modelo, con el orden de criterios fijado antes y los candidatos comparados (QA19).
 - **Grano:** Una fila por decisión
 - **Origen:** Pendiente DEV16 F4 (registro de selección).
-- **Estado de la fuente:** pendiente DEV16
+- **Estado de la fuente:** existe desde DEV16 F4
 - **Filas estimadas en DEV16:** 1 o pocas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
