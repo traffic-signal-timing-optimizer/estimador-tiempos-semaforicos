@@ -407,6 +407,14 @@ def read_dataset(folder: Path) -> StoredDataset:
             f"el conjunto no es válido ({error.error_count()} problemas)",
             DATASET_FILE,
         ) from error
+    content = dataset.model_dump(mode="json")
+    del content["dataset_id"], content["schema_version"]
+    if _content_id(content) != dataset.dataset_id:
+        raise TrazabilidadError(
+            ErrorCode.HASH_MISMATCH,
+            "el contenido del conjunto no corresponde a su identificador",
+            DATASET_FILE,
+        )
     same = (
         dataset.dataset_id == manifest.dataset_id
         and dataset.case_id == manifest.case_id

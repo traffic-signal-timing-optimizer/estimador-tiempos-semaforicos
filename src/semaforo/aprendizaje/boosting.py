@@ -491,13 +491,34 @@ def _booster_file(slot: str) -> str:
     return f"{BOOSTER_PREFIX}{slot}.json"
 
 
+def _native_json(data: bytes, name: str) -> bytearray:
+    """Los bytes de un regresor, solo si son el JSON nativo de XGBoost (ADR08).
+
+    ``load_model`` también aceptaría el formato binario antiguo o UBJ. Aquí se exige JSON: un
+    objeto con ``learner`` y ``version``. Ningún formato ejecuta código, pero así solo entra el
+    formato que se publicó.
+    """
+    try:
+        parsed: object = json.loads(data)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise TrazabilidadError(
+            ErrorCode.INPUT_SCHEMA, "el regresor no es JSON nativo de XGBoost", name
+        ) from error
+    if not isinstance(parsed, dict) or not {"learner", "version"} <= set(parsed):  # pyright: ignore[reportUnknownArgumentType]
+        raise TrazabilidadError(
+            ErrorCode.INPUT_SCHEMA, "el regresor no es JSON nativo de XGBoost", name
+        )
+    return bytearray(data)
+
+
 def _load(model: XGBoostModel, boosters: Mapping[str, bytes]) -> XGBoostPredictor:
     loaded: list[xgb.Booster] = []
     for slot in model.output_order:
+        name = model.booster_files[slot]
+        raw = _native_json(boosters[name], name)
         booster = xgb.Booster(params={"nthread": 1})
-        # JSON nativo de XGBoost (ADR08): se carga sin ejecutar código. La firma de la librería
-        # declara un PathLike sin tipo; aquí siempre llegan bytes.
-        booster.load_model(bytearray(boosters[model.booster_files[slot]]))  # pyright: ignore[reportUnknownMemberType]
+        # La firma de la librería declara un PathLike sin tipo; aquí siempre llegan bytes.
+        booster.load_model(raw)  # pyright: ignore[reportUnknownMemberType]
         loaded.append(booster)
     return XGBoostPredictor(model, tuple(loaded))
 
@@ -685,6 +706,12 @@ def read_xgboost(folder: Path) -> StoredXGBoost:
     model = _parsed(folder, MODEL_FILE, manifest, XGBoostModel)
     record = _parsed(folder, TRAINING_FILE, manifest, TrainingRecord)
     cross_validation = _parsed(folder, CROSS_VALIDATION_FILE, manifest, CrossValidation)
+    content = model.model_dump(mode="json")
+    del content["model_id"], content["schema_version"], content["algorithm"]
+    if f"model-xgboost-{_digest(content)[:ID_HASH_CHARS]}" != model.model_id:
+        raise TrazabilidadError(
+            ErrorCode.HASH_MISMATCH, "el modelo no corresponde a su identificador", MODEL_FILE
+        )
     if set(manifest.files) != required | set(model.booster_files.values()) or set(
         model.booster_files
     ) != set(model.output_order):

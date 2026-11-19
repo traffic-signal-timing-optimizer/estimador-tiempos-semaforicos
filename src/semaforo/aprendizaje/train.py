@@ -361,6 +361,12 @@ def read_training(folder: Path) -> StoredTraining:
         )
     model = _parsed(folder, MODEL_FILE, manifest, MedianModel)
     record = _parsed(folder, TRAINING_FILE, manifest, TrainingRecord)
+    content = model.model_dump(mode="json")
+    del content["model_id"], content["schema_version"], content["algorithm"]
+    if f"model-median-{_digest(content)[:ID_HASH_CHARS]}" != model.model_id:
+        raise TrazabilidadError(
+            ErrorCode.HASH_MISMATCH, "el modelo no corresponde a su identificador", MODEL_FILE
+        )
     same = (
         model.model_id == manifest.model_id == record.model_id
         and record.training_id == manifest.training_id

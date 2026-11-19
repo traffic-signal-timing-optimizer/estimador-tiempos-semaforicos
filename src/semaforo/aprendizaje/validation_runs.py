@@ -36,8 +36,9 @@ from semaforo.simulacion.demand_inputs import RouteTable, VehicleTypes
 from semaforo.simulacion.prepare import PreparationRequest, publish_inputs
 from semaforo.simulacion.run_inputs import run_inputs
 from semaforo.simulacion.runner import find_sumo
+from semaforo.trazabilidad.paths import check_relative_path
 
-__all__ = ["JOURNAL_VERSION", "ValidationSetup", "simulate_proposals"]
+__all__ = ["JOURNAL_VERSION", "ValidationSetup", "open_journal", "simulate_proposals"]
 
 JOURNAL_VERSION = "1.0.0"
 _WAIT_S = 5.0
@@ -85,9 +86,15 @@ def _bad(message: str) -> DomainError:
     return DomainError(ErrorCode.INPUT_SCHEMA, message, "journal")
 
 
-def _load(
+def open_journal(
     path: Path, identity: Mapping[str, object]
 ) -> tuple[dict[str, Path], dict[tuple[str, str, int], SeedRecord]]:
+    """Lo ya anotado en la bitácora (programas y semillas); si no existe, la crea con su
+    encabezado.
+
+    Raises:
+        DomainError: si es de otra validación, está dañada o apunta fuera de su raíz.
+    """
     programs: dict[str, Path] = {}
     records: dict[tuple[str, str, int], SeedRecord] = {}
     if not path.exists():
@@ -102,7 +109,10 @@ def _load(
         raise _bad("la bitácora es de otra validación")
     for line in parsed[1:]:
         if line["type"] == "program":
-            programs[line["key"]] = Path(line["program_dir"])
+            try:
+                programs[line["key"]] = Path(check_relative_path(line["program_dir"]))
+            except ValueError as error:
+                raise _bad(f"la carpeta del programa sale de su raíz: {error}") from error
         elif line["type"] == "seed":
             record = SeedRecord.model_validate(line["record"])
             records[(record.scenario_id, record.plan_key, record.seed)] = record
@@ -192,7 +202,7 @@ def simulate_proposals(  # noqa: PLR0913  (los opcionales son de solo palabra cl
     if workers < 1:
         raise DomainError(ErrorCode.INPUT_SCHEMA, "workers debe ser mayor que cero", "workers")
     seeds = list(setup.protocol.seeds.finalists)
-    programs, records = _load(journal, identity)
+    programs, records = open_journal(journal, identity)
     plans: dict[tuple[str, str], Mapping[str, float]] = {}
     for proposal in proposals:
         if proposal.admissible and proposal.final_s is not None:

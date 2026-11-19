@@ -656,6 +656,12 @@ def _apply_criteria(
     return results, remaining
 
 
+def _selection_id(fields: Mapping[str, object]) -> str:
+    """El identificador de una selección: la huella de su contenido."""
+    text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return f"selection-{sha256_bytes(text.encode('utf-8'))[:ID_HASH_CHARS]}"
+
+
 def decide(  # noqa: PLR0913  (cada argumento es una pieza distinta de la selección)
     dataset: Dataset,
     proposals: Sequence[Proposal],
@@ -748,9 +754,7 @@ def decide(  # noqa: PLR0913  (cada argumento es una pieza distinta de la selecc
             for record in sorted(seed_records, key=lambda r: (r.scenario_id, r.plan_key, r.seed))
         ],
     }
-    text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    selection_id = f"selection-{sha256_bytes(text.encode('utf-8'))[:ID_HASH_CHARS]}"
-    return ModelSelection.model_validate({"selection_id": selection_id, **fields})
+    return ModelSelection.model_validate({"selection_id": _selection_id(fields), **fields})
 
 
 # --- publicar y leer ------------------------------------------------------------------------------
@@ -858,6 +862,14 @@ def read_selection(folder: Path) -> StoredSelection:
             f"la selección no es válida ({error.error_count()} problemas)",
             SELECTION_FILE,
         ) from error
+    content = selection.model_dump(mode="json")
+    del content["selection_id"], content["schema_version"]
+    if _selection_id(content) != selection.selection_id:
+        raise TrazabilidadError(
+            ErrorCode.HASH_MISMATCH,
+            "el contenido de la selección no corresponde a su identificador",
+            SELECTION_FILE,
+        )
     same = (
         selection.selection_id == manifest.selection_id
         and selection.dataset_id == manifest.dataset_id

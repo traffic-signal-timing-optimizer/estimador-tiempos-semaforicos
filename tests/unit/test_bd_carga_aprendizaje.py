@@ -12,6 +12,7 @@ XGBoost y selección) y se comprueba que cada unidad:
 La carga real en PostgreSQL la verifica la conciliación.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,7 @@ from semaforo.bd.carga.fuentes import discover
 from semaforo.bd.carga.modelo import CargaError, Unit
 from semaforo.datos.scenario_set import read_scenario_set
 from semaforo.dominio.feasibility import prepare
+from semaforo.trazabilidad.hashing import sha256_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = diseno.load(ROOT / "docs" / "bd" / "esquema.toml")
@@ -169,7 +171,13 @@ def test_the_selection_unit(tmp_path: Path) -> None:
 
 def test_a_selection_without_a_winner_is_not_loaded(tmp_path: Path) -> None:
     workspace, folders, selection = published(tmp_path)
-    empty = selection.model_copy(update={"winner": None, "winner_model_id": None})
+    content = selection.model_dump(mode="json")
+    del content["selection_id"], content["schema_version"]
+    content.update(winner=None, winner_model_id=None)
+    text = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    empty = ModelSelection.model_validate(
+        {"selection_id": f"selection-{sha256_bytes(text.encode('utf-8'))[:16]}", **content}
+    )
     stored = publish_selection(workspace, empty)
     folder = stored.folder.relative_to(workspace).as_posix()
     assert folder != folders["selection"]
