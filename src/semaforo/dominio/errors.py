@@ -12,7 +12,8 @@ class ErrorCode(StrEnum):
     otro proceso está escribiendo, y una dependencia externa (SUMO) que no se encuentra.
     OUT_OF_DOMAIN y MODEL_INCOMPATIBLE (también del diseño técnico) llegan con el paquete del
     modelo (DEV17): una demanda fuera de los límites del caso, y un paquete hecho para otro caso,
-    otras reglas u otro orden de entradas y salidas.
+    otras reglas u otro orden de entradas y salidas. PROTOCOL_NOT_FROZEN (también del diseño):
+    congelar un modelo cuyo protocolo no está congelado.
     """
 
     INPUT_SCHEMA = "INPUT_SCHEMA"
@@ -25,6 +26,7 @@ class ErrorCode(StrEnum):
     DEPENDENCY_MISSING = "DEPENDENCY_MISSING"
     OUT_OF_DOMAIN = "OUT_OF_DOMAIN"
     MODEL_INCOMPATIBLE = "MODEL_INCOMPATIBLE"
+    PROTOCOL_NOT_FROZEN = "PROTOCOL_NOT_FROZEN"
 
 
 class DomainError(Exception):

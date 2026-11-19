@@ -54,6 +54,7 @@ __all__ = [
     "TrainingRecord",
     "fit_median",
     "mean_absolute_errors",
+    "median_model_id",
     "publish_training",
     "read_training",
     "train_median",
@@ -227,6 +228,13 @@ def fit_median(dataset: Dataset) -> MedianModel:
     return MedianModel.model_validate({"model_id": model_id, **fields})
 
 
+def median_model_id(model: MedianModel) -> str:
+    """El identificador que le corresponde a ``model``: la huella de su contenido."""
+    content = model.model_dump(mode="json")
+    del content["model_id"], content["schema_version"], content["algorithm"]
+    return f"model-median-{_digest(content)[:ID_HASH_CHARS]}"
+
+
 def mean_absolute_errors(model: MedianModel, rows: Sequence[DatasetRow]) -> dict[str, float]:
     """Error absoluto medio por tramo variable y de todos juntos (``all``), en segundos."""
     if not rows:
@@ -361,9 +369,7 @@ def read_training(folder: Path) -> StoredTraining:
         )
     model = _parsed(folder, MODEL_FILE, manifest, MedianModel)
     record = _parsed(folder, TRAINING_FILE, manifest, TrainingRecord)
-    content = model.model_dump(mode="json")
-    del content["model_id"], content["schema_version"], content["algorithm"]
-    if f"model-median-{_digest(content)[:ID_HASH_CHARS]}" != model.model_id:
+    if median_model_id(model) != model.model_id:
         raise TrazabilidadError(
             ErrorCode.HASH_MISMATCH, "el modelo no corresponde a su identificador", MODEL_FILE
         )

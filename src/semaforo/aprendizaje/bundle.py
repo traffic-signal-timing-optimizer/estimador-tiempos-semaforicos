@@ -1,9 +1,36 @@
-"""Paquete del modelo: manifiesto del contrato y dominio de demanda (DEV17 F1; HU09, HU10, QA20).
+"""Paquete del modelo (DEV17 F1 y F2; HU09, HU10, HU14, QA20 y QA29; ADR08).
 
-Un paquete junta en una carpeta lo que hace falta para proponer tiempos sin SUMO. Esta parte define
-los dos archivos propios del paquete. Armarlo, publicarlo y abrirlo es F2.
+Un paquete junta en una carpeta, de solo lectura, lo que hace falta para proponer tiempos sin SUMO:
+``<datos>/derivados/paquetes/<caso>/<AAAAMMDDTHHMMSSZ>_<huella8>/`` con
 
-- ``model_manifest.json``: el contrato ``model_manifest`` v1.0.0 (``schemas/``), sin cambios.
+- ``model_manifest.json``: el contrato ``model_manifest`` v1.0.0 (``schemas/``), sin cambios. Su
+  ``model_id`` es el identificador del **paquete** (``bundle-…``), la huella de su contenido;
+- ``dominio.json`` (ver abajo);
+- los archivos del modelo, copiados **byte a byte** de su entrenamiento: ``modelo.json`` y, para
+  XGBoost, un ``xgb_<tramo>.json`` por tramo en el JSON nativo de la librería (nunca pickle);
+- ``manifiesto.json``: la huella de cada archivo (DEV08), la huella del paquete completo y quién lo
+  armó y cuándo. Es lo único que cambia si se arma dos veces.
+
+Armar dos veces el mismo paquete da los mismos bytes en todo lo demás (D16 de DEV16). El entorno del
+contrato es el del **entrenamiento**, no el de quien arma el paquete: así el identificador no
+depende del equipo.
+
+Al **abrir** un paquete se comprueba todo y lo primero que no cuadra lo rechaza:
+
+- carpeta, enlaces, archivos de más o de menos y huellas (``read_verified``): ``HASH_MISMATCH``,
+  ``PATH_NOT_ALLOWED`` o ``INPUT_SCHEMA``;
+- los identificadores del modelo y del paquete, recalculados desde el contenido: ``HASH_MISMATCH``;
+- que el paquete sea del caso vigente: versión, reglas, límites y orden de entradas y salidas
+  (``MODEL_INCOMPATIBLE``);
+- los regresores, solo si son JSON nativo; un pickle no se carga y no se ejecuta.
+
+**Congelar** (D3 de F0) publica un paquete nuevo con ``status = frozen`` y los mismos archivos del
+modelo. Solo se admite con el protocolo del conjunto **congelado** (``PROTOCOL_NOT_FROZEN`` si no):
+el modelo se congela después del protocolo y antes de abrir la prueba (ADR07).
+
+El dominio:
+
+- ``dominio.json``: qué demandas conoce el modelo (D1 de F0):
 - ``dominio.json``: qué demandas conoce el modelo (D1 de F0):
 
   - los **límites del caso** por movimiento, copiados de ``case.json``. Una demanda fuera de ellos
@@ -19,34 +46,82 @@ dominio de otro caso u otro orden de entradas da ``MODEL_INCOMPATIBLE``.
 No depende de SUMO: la consulta (DEV18) lo usa sin el adaptador de simulación.
 """
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
+from semaforo.aprendizaje.boosting import (
+    XGBoostModel,
+    XGBoostPredictor,
+    load_predictor,
+    read_xgboost,
+    xgboost_model_id,
+)
 from semaforo.aprendizaje.dataset import Dataset
 from semaforo.aprendizaje.features import demand_inputs, input_order, output_order
+from semaforo.aprendizaje.train import (
+    MANIFEST_FILE,
+    MODEL_FILE,
+    MedianModel,
+    TrainingManifest,
+    TrainingRecord,
+    median_model_id,
+    read_training,
+)
+from semaforo.datos.scenario_set import SAFE_FOLDER
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
 from semaforo.dominio.case_rules import EPSILON
 from semaforo.dominio.errors import DomainError, ErrorCode
+from semaforo.dominio.feasibility import prepare
+from semaforo.dominio.protocol import Protocol
 from semaforo.dominio.scenario import DemandRow
+from semaforo.trazabilidad.fs import publish_files, read_at_most
+from semaforo.trazabilidad.hashing import sha256_bytes
+from semaforo.trazabilidad.store import TrazabilidadError, utc_now
+from semaforo.trazabilidad.verify import read_verified
 
 __all__ = [
+    "BUNDLES",
+    "DOMAIN_FILE",
+    "MODEL_MANIFEST_FILE",
+    "Bundle",
     "BundleArtifact",
+    "BundleManifest",
     "DemandCheck",
     "InputRange",
     "ModelDomain",
     "ModelManifest",
     "MovementLimit",
     "OutsideInput",
+    "Predictor",
+    "PublishedBundle",
+    "StoredBundle",
+    "build_bundle",
     "build_domain",
     "check_compatible",
     "check_demand",
+    "freeze_bundle",
+    "publish_bundle",
+    "read_bundle",
 ]
 
 ManifestAlgorithm = Literal["median", "xgboost_per_output"]
+BUNDLES = "derivados/paquetes"
+MODEL_MANIFEST_FILE = "model_manifest.json"
+DOMAIN_FILE = "dominio.json"
+SHORT_HASH_CHARS = 8
+ID_HASH_CHARS = 16
+MAX_FILE_BYTES = 16 * 1024 * 1024
+TRAINING_ALGORITHMS: dict[str, ManifestAlgorithm] = {
+    "median": "median",
+    "xgboost": "xgboost_per_output",
+}
 
 
 # --- contrato model_manifest v1.0.0 --------------------------------------------------------------
@@ -265,3 +340,365 @@ def check_demand(case: Case, domain: ModelDomain, demand: Sequence[DemandRow]) -
         if value < item.min - EPSILON or value > item.max + EPSILON
     ]
     return DemandCheck(inputs=inputs, outside=outside)
+
+
+# --- el paquete -----------------------------------------------------------------------------------
+
+
+type Predictor = MedianModel | XGBoostPredictor
+
+
+class BundleManifest(FrozenModel):
+    """``manifiesto.json`` del paquete: huellas, huella del paquete y quién lo armó y cuándo."""
+
+    schema_version: Literal["1.0.0"] = "1.0.0"
+    created_at: datetime
+    bundle_id: str
+    status: Literal["draft", "frozen"]
+    case_id: str
+    algorithm: ManifestAlgorithm
+    package_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    packaged_by: dict[str, str]
+    files: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Bundle:
+    """Un paquete armado y sin publicar: su contrato, su dominio y los archivos del modelo."""
+
+    manifest: ModelManifest
+    domain: ModelDomain
+    model_files: dict[str, bytes]
+
+    def contents(self) -> dict[str, bytes]:
+        """Todos los archivos del paquete menos ``manifiesto.json``."""
+        return {
+            MODEL_MANIFEST_FILE: _json_bytes(self.manifest),
+            DOMAIN_FILE: _json_bytes(self.domain),
+            **self.model_files,
+        }
+
+
+@dataclass(frozen=True)
+class PublishedBundle:
+    """El paquete recién publicado."""
+
+    folder: Path
+    manifest: BundleManifest
+    bundle: Bundle
+
+
+@dataclass(frozen=True)
+class StoredBundle:
+    """Un paquete abierto y verificado contra el caso vigente, listo para proponer."""
+
+    folder: Path
+    manifest: BundleManifest
+    bundle: Bundle
+    model: MedianModel | XGBoostModel
+    predictor: Predictor
+
+    def check(self, case: Case, demand: Sequence[DemandRow]) -> DemandCheck:
+        """Comprueba una demanda contra el caso y el dominio del paquete (D1 de F0)."""
+        return check_demand(case, self.bundle.domain, demand)
+
+    def predict(self, features: Sequence[float]) -> list[float]:
+        """Los verdes que propone el modelo, en el orden de ``variable_slot_order``."""
+        return self.predictor.predict(features)
+
+
+def _json_bytes(model: FrozenModel) -> bytes:
+    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
+
+
+def _digest(fields: Mapping[str, object]) -> str:
+    text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256_bytes(text.encode("utf-8"))
+
+
+def _package_sha256(files: Mapping[str, str]) -> str:
+    """La huella del paquete completo: la de la lista ordenada de sus archivos y sus huellas."""
+    return _digest({"files": dict(sorted(files.items()))})
+
+
+def _bundle_id(manifest: ModelManifest) -> str:
+    content = manifest.model_dump(mode="json")
+    del content["model_id"], content["schema_version"]
+    prefix = "median" if manifest.algorithm == "median" else "xgboost"
+    return f"bundle-{prefix}-{_digest(content)[:ID_HASH_CHARS]}"
+
+
+def _assemble(
+    base: ModelManifest,
+    domain: ModelDomain,
+    model_files: Mapping[str, bytes],
+    status: Literal["draft", "frozen"],
+) -> Bundle:
+    """Arma el contrato con sus archivos y su identificador, a partir de ``base``."""
+    files = {DOMAIN_FILE: _json_bytes(domain), **model_files}
+    artifacts = [
+        BundleArtifact(artifact_id=Path(name).stem, path=name, sha256=sha256_bytes(data))
+        for name, data in sorted(files.items())
+    ]
+    draft = base.model_copy(update={"status": status, "artifacts": artifacts})
+    manifest = ModelManifest.model_validate({**draft.model_dump(), "model_id": _bundle_id(draft)})
+    return Bundle(manifest, domain, dict(model_files))
+
+
+def _read_file(folder: Path, name: str, expected: str) -> bytes:
+    """Un archivo de ``folder`` con tope de bytes y la huella esperada."""
+    try:
+        with (folder / name).open("rb") as stream:
+            data = read_at_most(stream, MAX_FILE_BYTES + 1)
+    except OSError as error:
+        raise TrazabilidadError(
+            ErrorCode.INPUT_SCHEMA, f"no se puede leer ({type(error).__name__})", name
+        ) from error
+    if len(data) > MAX_FILE_BYTES:
+        raise TrazabilidadError(ErrorCode.INPUT_SCHEMA, "es demasiado grande", name)
+    if sha256_bytes(data) != expected:
+        raise TrazabilidadError(ErrorCode.HASH_MISMATCH, "un archivo fue modificado", name)
+    return data
+
+
+def _trained(
+    folder: Path,
+) -> tuple[MedianModel | XGBoostModel, TrainingRecord, dict[str, bytes]]:
+    """El modelo de un entrenamiento publicado, su registro y sus archivos, ya verificados."""
+    peek = read_verified(folder, MANIFEST_FILE, TrainingManifest, lambda m: m.files)
+    if peek.algorithm == "median":
+        median = read_training(folder)
+        model: MedianModel | XGBoostModel = median.model
+        record, hashes, names = median.record, median.manifest.files, [MODEL_FILE]
+    else:
+        boosted = read_xgboost(folder)
+        model, record, hashes = boosted.model, boosted.record, boosted.manifest.files
+        names = [MODEL_FILE, *sorted(boosted.model.booster_files.values())]
+    files = {name: _read_file(folder, name, hashes[name]) for name in names}
+    return model, record, files
+
+
+def _check_case(case: Case, model: MedianModel | XGBoostModel, rules: str) -> None:
+    """Exige que el modelo sea del caso vigente (``MODEL_INCOMPATIBLE`` si no)."""
+    if (model.case_id, model.case_version) != (case.case_id, case.case_version):
+        raise _incompatible(
+            f"el modelo es del caso {model.case_id} {model.case_version}, "
+            f"no de {case.case_id} {case.case_version}",
+            "case",
+        )
+    if model.input_order != input_order(case):
+        raise _incompatible("el modelo no tiene el orden de entradas del caso", "feature_order")
+    if model.output_order != output_order(case):
+        raise _incompatible(
+            "el modelo no tiene el orden de salidas del caso", "variable_slot_order"
+        )
+    if rules != prepare(case).rules_version:
+        raise _incompatible("el modelo es de otras reglas de tiempos", "rules_version")
+
+
+def build_bundle(case: Case, dataset: Dataset, training_folder: Path) -> Bundle:
+    """Arma el paquete (``draft``) del entrenamiento publicado en ``training_folder``.
+
+    Raises:
+        TrazabilidadError: si el entrenamiento no pasa su propia verificación.
+        DomainError: ``MODEL_INCOMPATIBLE`` si el entrenamiento, el conjunto y el caso no son los
+            mismos; ``INPUT_SCHEMA`` si el conjunto no tiene filas de entrenamiento.
+    """
+    model, record, files = _trained(training_folder)
+    if model.dataset_id != dataset.dataset_id:
+        raise _incompatible("el modelo no se entrenó con este conjunto", "dataset_id")
+    rules = prepare(case).rules_version
+    _check_case(case, model, rules)
+    domain = build_domain(case, dataset)
+    environment = dict(record.environment)
+    if isinstance(model, XGBoostModel):
+        environment["xgboost"] = model.library_version
+    base = ModelManifest(
+        model_id="pendiente",
+        status="draft",
+        case_id=case.case_id,
+        case_version=case.case_version,
+        algorithm=TRAINING_ALGORITHMS[model.algorithm],
+        feature_order=model.input_order,
+        variable_slot_order=model.output_order,
+        rules_version=rules,
+        split_id=model.split_id,
+        dataset_id=model.dataset_id,
+        training_run_id=record.training_id,
+        training_partitions=list(model.fit_partitions),
+        artifacts=[],
+        environment=environment,
+    )
+    return _assemble(base, domain, files, "draft")
+
+
+def freeze_bundle(stored: StoredBundle, dataset: Dataset, protocol: Protocol) -> Bundle:
+    """El mismo paquete con ``status = frozen`` (D3 de F0; ADR07).
+
+    Raises:
+        DomainError: ``PROTOCOL_NOT_FROZEN`` si el protocolo del conjunto no está congelado;
+            ``MODEL_INCOMPATIBLE`` si el conjunto o el protocolo no son los del paquete;
+            ``INPUT_SCHEMA`` si el paquete ya está congelado.
+    """
+    manifest = stored.bundle.manifest
+    if manifest.status == "frozen":
+        raise DomainError(ErrorCode.INPUT_SCHEMA, "el paquete ya está congelado", "status")
+    if dataset.dataset_id != manifest.dataset_id:
+        raise _incompatible("el conjunto no es el del paquete", "dataset_id")
+    if protocol.protocol_id != dataset.protocol_id:
+        raise _incompatible("el protocolo no es el del conjunto", "protocol_id")
+    if protocol.status != "frozen":
+        raise DomainError(
+            ErrorCode.PROTOCOL_NOT_FROZEN,
+            f"el protocolo {protocol.protocol_id} no está congelado: el modelo se congela después",
+            "protocol",
+        )
+    return _assemble(manifest, stored.bundle.domain, stored.bundle.model_files, "frozen")
+
+
+def publish_bundle(
+    workspace: Path,
+    bundle: Bundle,
+    packaged_by: Mapping[str, str],
+    *,
+    clock: Callable[[], datetime] = utc_now,
+) -> PublishedBundle:
+    """Publica el paquete en una carpeta nueva y de solo lectura.
+
+    Raises:
+        DomainError: PATH_NOT_ALLOWED si el caso o un archivo no sirven como nombre; RUN_EXISTS si
+            la carpeta ya existe.
+    """
+    manifest = bundle.manifest
+    if SAFE_FOLDER.fullmatch(manifest.case_id) is None:
+        raise DomainError(
+            ErrorCode.PATH_NOT_ALLOWED,
+            "el identificador del caso no sirve como nombre de carpeta",
+            "case_id",
+        )
+    contents = bundle.contents()
+    unsafe = [name for name in contents if SAFE_FOLDER.fullmatch(Path(name).stem) is None]
+    if MANIFEST_FILE in contents or unsafe:
+        raise DomainError(ErrorCode.PATH_NOT_ALLOWED, "un archivo no sirve como nombre", "files")
+    files = {name: sha256_bytes(data) for name, data in sorted(contents.items())}
+    created = clock()
+    stored = BundleManifest(
+        created_at=created,
+        bundle_id=manifest.model_id,
+        status=manifest.status,
+        case_id=manifest.case_id,
+        algorithm=manifest.algorithm,
+        package_sha256=_package_sha256(files),
+        packaged_by=dict(packaged_by),
+        files=files,
+    )
+    name = f"{created:%Y%m%dT%H%M%SZ}_{stored.package_sha256[:SHORT_HASH_CHARS]}"
+    folder = workspace / BUNDLES / manifest.case_id / name
+    try:
+        publish_files(folder, {**contents, MANIFEST_FILE: _json_bytes(stored)})
+    except FileExistsError as error:
+        raise DomainError(ErrorCode.RUN_EXISTS, "la carpeta ya existe", str(folder)) from error
+    return PublishedBundle(folder, stored, bundle)
+
+
+def _parsed[M: FrozenModel](name: str, data: bytes, kind: type[M]) -> M:
+    try:
+        return kind.model_validate_json(data)
+    except ValidationError as error:
+        raise TrazabilidadError(
+            ErrorCode.INPUT_SCHEMA, f"no es válido ({error.error_count()} problemas)", name
+        ) from error
+
+
+def _forged(message: str, name: str) -> TrazabilidadError:
+    return TrazabilidadError(ErrorCode.HASH_MISMATCH, message, name)
+
+
+def _missing(message: str) -> TrazabilidadError:
+    return TrazabilidadError(ErrorCode.INPUT_SCHEMA, message, MANIFEST_FILE)
+
+
+def _inner_model(manifest: ModelManifest, data: bytes) -> MedianModel | XGBoostModel:
+    """``modelo.json`` del paquete, con su identificador recalculado."""
+    if manifest.algorithm == "median":
+        median = _parsed(MODEL_FILE, data, MedianModel)
+        if median_model_id(median) != median.model_id:
+            raise _forged("el modelo no corresponde a su identificador", MODEL_FILE)
+        return median
+    boosted = _parsed(MODEL_FILE, data, XGBoostModel)
+    if xgboost_model_id(boosted) != boosted.model_id:
+        raise _forged("el modelo no corresponde a su identificador", MODEL_FILE)
+    return boosted
+
+
+def _model_files(manifest: ModelManifest, model: MedianModel | XGBoostModel) -> list[str]:
+    if isinstance(model, MedianModel):
+        return [MODEL_FILE]
+    if set(model.booster_files) != set(manifest.variable_slot_order):
+        raise _forged("los regresores no son uno por tramo", MODEL_FILE)
+    return [MODEL_FILE, *sorted(model.booster_files.values())]
+
+
+def _consistent(
+    stored: BundleManifest,
+    manifest: ModelManifest,
+    domain: ModelDomain,
+    model: MedianModel | XGBoostModel,
+) -> None:
+    """Exige que el manifiesto, el contrato, el dominio y el modelo digan lo mismo."""
+    same = (
+        stored.bundle_id == manifest.model_id
+        and stored.status == manifest.status
+        and stored.case_id == manifest.case_id == domain.case_id == model.case_id
+        and manifest.case_version == domain.case_version == model.case_version
+        and stored.algorithm == manifest.algorithm == TRAINING_ALGORITHMS[model.algorithm]
+        and manifest.dataset_id == domain.dataset_id == model.dataset_id
+        and manifest.split_id == model.split_id
+        and manifest.feature_order == model.input_order == [item.name for item in domain.learned]
+        and manifest.variable_slot_order == model.output_order
+    )
+    if not same:
+        raise _missing("el manifiesto, el contrato, el dominio y el modelo no coinciden")
+
+
+def _predictor(model: MedianModel | XGBoostModel, files: Mapping[str, bytes]) -> Predictor:
+    if isinstance(model, MedianModel):
+        return model
+    for slot, file in model.booster_files.items():
+        if sha256_bytes(files[file]) != model.booster_sha256[slot]:
+            raise _forged("un regresor no es el del modelo", file)
+    return load_predictor(model, files)
+
+
+def read_bundle(folder: Path, case: Case) -> StoredBundle:
+    """Abre el paquete de ``folder`` para el caso vigente ``case`` (ver el módulo).
+
+    Raises:
+        TrazabilidadError: PATH_NOT_ALLOWED si hay enlaces o rutas fuera; INPUT_SCHEMA si falta,
+            sobra o no es válido algo, o un regresor no es JSON nativo; HASH_MISMATCH si un
+            archivo o un identificador no corresponden a su contenido.
+        DomainError: ``MODEL_INCOMPATIBLE`` si el paquete no es del caso vigente.
+    """
+    stored = read_verified(folder, MANIFEST_FILE, BundleManifest, lambda m: m.files)
+    if _package_sha256(stored.files) != stored.package_sha256:
+        raise _forged("la huella del paquete no corresponde a sus archivos", MANIFEST_FILE)
+    data = {name: _read_file(folder, name, digest) for name, digest in stored.files.items()}
+    if not {MODEL_MANIFEST_FILE, DOMAIN_FILE, MODEL_FILE} <= set(data):
+        raise _missing("falta el contrato, el dominio o el modelo")
+    manifest = _parsed(MODEL_MANIFEST_FILE, data[MODEL_MANIFEST_FILE], ModelManifest)
+    if _bundle_id(manifest) != manifest.model_id:
+        raise _forged("el paquete no corresponde a su identificador", MODEL_MANIFEST_FILE)
+    listed = {artifact.path: artifact.sha256 for artifact in manifest.artifacts}
+    if listed != {name: sha for name, sha in stored.files.items() if name != MODEL_MANIFEST_FILE}:
+        raise _forged("el contrato no lista los archivos del paquete", MODEL_MANIFEST_FILE)
+    domain = _parsed(DOMAIN_FILE, data[DOMAIN_FILE], ModelDomain)
+    model = _inner_model(manifest, data[MODEL_FILE])
+    names = _model_files(manifest, model)
+    if set(data) != {MODEL_MANIFEST_FILE, DOMAIN_FILE, *names}:
+        raise _missing("los archivos no son los del modelo")
+    _consistent(stored, manifest, domain, model)
+    _check_case(case, model, manifest.rules_version)
+    check_compatible(domain, case)
+    model_files = {name: data[name] for name in names}
+    predictor = _predictor(model, model_files)
+    return StoredBundle(folder, stored, Bundle(manifest, domain, model_files), model, predictor)

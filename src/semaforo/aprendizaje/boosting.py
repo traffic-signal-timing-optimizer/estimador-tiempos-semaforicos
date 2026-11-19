@@ -81,9 +81,11 @@ __all__ = [
     "configuration_grid",
     "cross_validate",
     "fit_xgboost",
+    "load_predictor",
     "publish_xgboost",
     "read_xgboost",
     "train_xgboost",
+    "xgboost_model_id",
 ]
 
 SEED = 16
@@ -511,6 +513,22 @@ def _native_json(data: bytes, name: str) -> bytearray:
     return bytearray(data)
 
 
+def xgboost_model_id(model: XGBoostModel) -> str:
+    """El identificador que le corresponde a ``model``: la huella de su contenido."""
+    content = model.model_dump(mode="json")
+    del content["model_id"], content["schema_version"], content["algorithm"]
+    return f"model-xgboost-{_digest(content)[:ID_HASH_CHARS]}"
+
+
+def load_predictor(model: XGBoostModel, boosters: Mapping[str, bytes]) -> XGBoostPredictor:
+    """El modelo listo para proponer, desde el JSON nativo de cada regresor (nunca pickle).
+
+    Raises:
+        TrazabilidadError: INPUT_SCHEMA si un regresor no es el JSON nativo de XGBoost.
+    """
+    return _load(model, boosters)
+
+
 def _load(model: XGBoostModel, boosters: Mapping[str, bytes]) -> XGBoostPredictor:
     loaded: list[xgb.Booster] = []
     for slot in model.output_order:
@@ -706,9 +724,7 @@ def read_xgboost(folder: Path) -> StoredXGBoost:
     model = _parsed(folder, MODEL_FILE, manifest, XGBoostModel)
     record = _parsed(folder, TRAINING_FILE, manifest, TrainingRecord)
     cross_validation = _parsed(folder, CROSS_VALIDATION_FILE, manifest, CrossValidation)
-    content = model.model_dump(mode="json")
-    del content["model_id"], content["schema_version"], content["algorithm"]
-    if f"model-xgboost-{_digest(content)[:ID_HASH_CHARS]}" != model.model_id:
+    if xgboost_model_id(model) != model.model_id:
         raise TrazabilidadError(
             ErrorCode.HASH_MISMATCH, "el modelo no corresponde a su identificador", MODEL_FILE
         )

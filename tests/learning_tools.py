@@ -5,9 +5,12 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from scenario_tools import the_case
 from semaforo.aprendizaje.dataset import Dataset
+from semaforo.aprendizaje.features import demand_inputs, input_order, output_order
 from semaforo.aprendizaje.model_selection import Proposal, SeedRecord, plan_key
 from semaforo.aprendizaje.split_store import StoredSplit
+from semaforo.dominio.scenario import DemandRow
 from semaforo.referencias.label import Label, LabelManifest, Plan
 from semaforo.trazabilidad.hashing import sha256_bytes
 
@@ -142,6 +145,52 @@ def synthetic_dataset(train: int = 12, validation: int = 4) -> Dataset:
         "vector_inputs": 4,
         "summary_inputs": 2,
         "output_order": ["s1", "s4"],
+        "fixed_s": 8.0,
+        "rows": rows,
+        "excluded": [],
+    }
+    text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    dataset_id = f"dataset-{sha256_bytes(text.encode('utf-8'))[:16]}"
+    return Dataset.model_validate({"dataset_id": dataset_id, **fields})
+
+
+def demand_of(north: float, east: float, bus: float = 0.1) -> list[DemandRow]:
+    """Una demanda del caso de ejemplo (N_S y E_W, clases car y bus)."""
+    composition = {"car": 1.0 - bus, "bus": bus}
+    return [
+        DemandRow(movement_id="N_S", flow_vph=north, composition=composition if north else None),
+        DemandRow(movement_id="E_W", flow_vph=east, composition=composition if east else None),
+    ]
+
+
+def case_dataset(train: int = 12, validation: int = 4) -> Dataset:
+    """Un conjunto con las entradas del caso de ejemplo; las etiquetas siguen a la demanda."""
+    case = the_case()
+
+    def row(number: int, assignment: str) -> dict[str, object]:
+        north, east = 200.0 + 40.0 * number, 900.0 - 25.0 * number
+        return {
+            "scenario_id": f"{assignment[:3]}-{number:02d}",
+            "group_id": f"F{assignment[:3]}{number:02d}",
+            "label_id": f"label-{assignment[:3]}-{number:02d}",
+            "assignment": assignment,
+            "features": demand_inputs(case, demand_of(north, east)),
+            "targets": [10.0 + north / 20.0, 5.0 + east / 30.0],
+        }
+
+    rows = [row(n, "train") for n in range(train)] + [
+        row(n, "validation") for n in range(validation)
+    ]
+    fields: dict[str, object] = {
+        "case_id": case.case_id,
+        "case_version": case.case_version,
+        "split_id": "split-sintetico",
+        "scenario_set_content_id": "set-sintetico",
+        "protocol_id": PROTOCOL,
+        "input_order": input_order(case),
+        "vector_inputs": 6,
+        "summary_inputs": 2,
+        "output_order": output_order(case),
         "fixed_s": 8.0,
         "rows": rows,
         "excluded": [],
