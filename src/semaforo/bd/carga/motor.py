@@ -30,6 +30,7 @@ from psycopg.types.json import Jsonb
 
 from semaforo.aprendizaje.split_store import StoredSplit, read_split
 from semaforo.bd.candado import try_exclusive
+from semaforo.bd.carga.aprendizaje import dataset_unit, selection_unit, training_unit
 from semaforo.bd.carga.caso import (
     case_unit,
     protocol_unit,
@@ -137,7 +138,18 @@ class LoadOptions:
 # con la misma huella, se saltan sin volver a leer la carpeta. Un conjunto de escenarios no entra:
 # su partición puede publicarse después.
 FAST_SKIP = frozenset(
-    {"protocol", "scenario", "run", "search", "comparators", "milestone", "decision"}
+    {
+        "protocol",
+        "scenario",
+        "run",
+        "search",
+        "comparators",
+        "dataset",
+        "training",
+        "selection",
+        "milestone",
+        "decision",
+    }
 )
 
 
@@ -744,6 +756,21 @@ def _comparators(run: _Run) -> None:
         )
 
 
+def _learning(run: _Run) -> None:
+    """Conjunto, entrenamientos y selección de DEV16, en ese orden (cada uno espera al anterior)."""
+    builders = {"dataset": dataset_unit, "training": training_unit, "selection": selection_unit}
+    for kind, build in builders.items():
+        if not run.wanted(kind):
+            continue
+        for source in run.sources.of(kind):
+            run.unit(
+                kind,
+                source.key,
+                source.main,
+                lambda f=source.folder, b=build: b(run.workspace, f, run.cases),
+            )
+
+
 def _milestones(run: _Run) -> None:
     for source in run.sources.of("milestone"):
         run.unit(
@@ -838,6 +865,7 @@ def _steps(run: _Run) -> None:
         _searches(run, traces)
     if run.wanted("comparators"):
         _comparators(run)
+    _learning(run)
     if run.wanted("milestone"):
         _milestones(run)
     if run.wanted("decision"):

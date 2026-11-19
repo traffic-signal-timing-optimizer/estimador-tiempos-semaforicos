@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from learning_tools import NOW, PROTOCOL, labels_for_all
+from learning_tools import NOW, PROTOCOL, SEEDS, labels_for_all, simulate
 from scenario_tools import publish_set, the_case
 from semaforo.aprendizaje.boosting import XGBoostConfig, train_xgboost
 from semaforo.aprendizaje.dataset import Dataset, build_dataset
@@ -24,11 +24,9 @@ from semaforo.aprendizaje.model_selection import (
     CandidateInfo,
     ModelSelection,
     Proposal,
-    SeedRecord,
     SelectionError,
     decide,
     paired_interval,
-    plan_key,
     propose,
     publish_selection,
     read_selection,
@@ -42,7 +40,6 @@ from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.dominio.feasibility import prepare
 from semaforo.trazabilidad.store import TrazabilidadError
 
-SEEDS = [2001, 2002, 2003]
 CURRENT = {"s1": 30.0, "s4": 30.0}
 INFOS = [
     CandidateInfo(name="median", model_id="model-median-x", training_id="training-m"),
@@ -105,39 +102,6 @@ def proposals_for(
     data: Dataset, median: Predictor = constant, xgboost: Predictor = follows
 ) -> list[Proposal]:
     return propose(data, prepare(the_case()), {"median": median, "xgboost": xgboost}, CURRENT)
-
-
-def simulate(
-    proposals: Sequence[Proposal],
-    delay: Callable[[Proposal, int], float | None],
-) -> list[SeedRecord]:
-    """Semillas falsas: la demora la da ``delay`` (None = la semilla no cuenta)."""
-    records: dict[tuple[str, str, int], SeedRecord] = {}
-    for proposal in proposals:
-        if not proposal.admissible or proposal.final_s is None:
-            continue
-        key = plan_key(proposal.final_s)
-        for seed in SEEDS:
-            value = delay(proposal, seed)
-            records[(proposal.scenario_id, key, seed)] = SeedRecord(
-                scenario_id=proposal.scenario_id,
-                plan_key=key,
-                seed=seed,
-                run_id=f"run-{proposal.scenario_id}-{key}-{seed}",
-                inputs_dir=None,
-                run_status="succeeded",
-                counted=value is not None,
-                mean_delay_s=value,
-                delay_is_lower_bound=False,
-                mean_queue_veh=1.0,
-                mean_stops=0.5,
-                teleports=0,
-                collisions=0,
-                incident_class="clean" if value is not None else None,
-                unfinished_share=0.0,
-                problems=[] if value is not None else ["zone_incomplete"],
-            )
-    return list(records.values())
 
 
 def by_candidate(values: Mapping[str, float]) -> Callable[[Proposal, int], float]:

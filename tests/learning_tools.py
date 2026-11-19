@@ -1,8 +1,10 @@
 """Ayudas de las pruebas de aprendizaje (DEV16): etiquetas sintéticas escritas a mano."""
 
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from semaforo.aprendizaje.model_selection import Proposal, SeedRecord, plan_key
 from semaforo.aprendizaje.split_store import StoredSplit
 from semaforo.referencias.label import Label, LabelManifest, Plan
 from semaforo.trazabilidad.hashing import sha256_bytes
@@ -10,6 +12,7 @@ from semaforo.trazabilidad.hashing import sha256_bytes
 NOW = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 PROTOCOL = "PROTOCOLO_DE_PRUEBA"
 FIXED = {"s2": 3.0, "s3": 1.0, "s5": 3.0, "s6": 1.0}
+SEEDS = [2001, 2002, 2003]
 
 
 def write_label(  # noqa: PLR0913  (cada dato de la etiqueta sintética)
@@ -75,3 +78,36 @@ def labels_for_all(root: Path, stored: StoredSplit, values: dict[str, float] | N
     for number, assignment in enumerate(stored.split.assignments):
         scenario_id = assignment.scenario_id
         write_label(root, scenario_id, (values or {}).get(scenario_id, 30.0 + number))
+
+
+def simulate(
+    proposals: Sequence[Proposal],
+    delay: Callable[[Proposal, int], float | None],
+) -> list[SeedRecord]:
+    """Semillas falsas: la demora la da ``delay`` (None = la semilla no cuenta)."""
+    records: dict[tuple[str, str, int], SeedRecord] = {}
+    for proposal in proposals:
+        if not proposal.admissible or proposal.final_s is None:
+            continue
+        key = plan_key(proposal.final_s)
+        for seed in SEEDS:
+            value = delay(proposal, seed)
+            records[(proposal.scenario_id, key, seed)] = SeedRecord(
+                scenario_id=proposal.scenario_id,
+                plan_key=key,
+                seed=seed,
+                run_id=f"run-{proposal.scenario_id}-{key}-{seed}",
+                inputs_dir=None,
+                run_status="succeeded",
+                counted=value is not None,
+                mean_delay_s=value,
+                delay_is_lower_bound=False,
+                mean_queue_veh=1.0,
+                mean_stops=0.5,
+                teleports=0,
+                collisions=0,
+                incident_class="clean" if value is not None else None,
+                unfinished_share=0.0,
+                problems=[] if value is not None else ["zone_incomplete"],
+            )
+    return list(records.values())

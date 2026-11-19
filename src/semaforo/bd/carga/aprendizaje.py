@@ -1,0 +1,499 @@
+"""Unidades del aprendizaje: conjunto, entrenamientos y selección (DEV16 F4; D10 de F0).
+
+- **Conjunto** (``datos/derivados/conjuntos/<caso>/<carpeta>``): ``aprendizaje.conjuntos`` y una
+  fila de ``conjunto_etiquetas`` por etiqueta de entrenamiento o validación que entra (la base
+  rechaza una de prueba). Espera a la partición y a las etiquetas.
+- **Entrenamiento** (``datos/derivados/entrenamientos/<caso>/<carpeta>``): ``entrenamientos``, su
+  entorno y el error en entrenamiento por tramo (``metricas_modelo``). Espera a su conjunto. Los
+  regresores de XGBoost y la validación cruzada se registran como archivos con su huella: no dan
+  filas (la base no guarda modelos, ADR08 precisión 3).
+- **Selección** (``datos/derivados/selecciones/<caso>/<carpeta>``): los dos modelos comparados
+  (``modelos``, en borrador hasta el paquete de DEV17), su error por escenario de validación antes y
+  después de la corrección, sus métricas de validación (error, factibilidad, cobertura, rechazos y
+  fallos, con numerador y denominador) y la decisión (``seleccion``). Espera a los entrenamientos.
+
+Cada archivo que da filas se lee una vez, se comprueba con la huella de su manifiesto y las filas
+salen de esos mismos bytes. Antes se lee la carpeta entera con su lector oficial.
+"""
+
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from semaforo.aprendizaje.boosting import CROSS_VALIDATION_FILE, read_xgboost
+from semaforo.aprendizaje.dataset import DATASET_FILE, DATASETS, Dataset, read_dataset
+from semaforo.aprendizaje.model_selection import (
+    ALL,
+    COMPETITORS,
+    SELECTION_FILE,
+    ModelSelection,
+    Proposal,
+    read_selection,
+)
+from semaforo.aprendizaje.train import (
+    MODEL_FILE,
+    TRAINING_FILE,
+    TRAININGS,
+    TrainingManifest,
+    TrainingRecord,
+    read_training,
+)
+from semaforo.bd.carga.corridas import entorno_row
+from semaforo.bd.carga.fuentes import children
+from semaforo.bd.carga.modelo import (
+    DATA_ROOT,
+    CargaError,
+    FileRecord,
+    Row,
+    Unit,
+    read_file,
+    verified_record,
+)
+from semaforo.dominio.case import Case
+from semaforo.dominio.errors import DomainError, ErrorCode
+
+__all__ = ["ALGORITHMS", "dataset_unit", "selection_unit", "training_unit"]
+
+MANIFEST = "manifiesto.json"
+# Los nombres de algoritmo de la base (esquema de DEV31).
+ALGORITHMS = {"median": "median", "xgboost": "xgboost_per_output"}
+CALCULATION = "dev16-f4"
+
+
+def _case(cases: Mapping[tuple[str, str], Case], case_id: str, version: str, folder: str) -> None:
+    if (case_id, version) not in cases:
+        raise CargaError(ErrorCode.INPUT_SCHEMA, f"falta el caso {case_id}", folder)
+
+
+def _manifest(workspace: Path, folder: str) -> FileRecord:
+    record, _ = read_file(workspace, DATA_ROOT, f"{folder}/{MANIFEST}", "manifest")
+    return record
+
+
+# --- conjunto -------------------------------------------------------------------------------------
+
+
+def dataset_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+    """La unidad de un conjunto de desarrollo publicado."""
+    stored = read_dataset(workspace / folder)
+    manifest = _manifest(workspace, folder)
+    record, data = read_file(
+        workspace,
+        DATA_ROOT,
+        f"{folder}/{DATASET_FILE}",
+        "dataset",
+        expected=stored.manifest.files[DATASET_FILE],
+        manifest=manifest.artifact_id,
+    )
+    dataset = Dataset.model_validate_json(data)
+    _case(cases, dataset.case_id, dataset.case_version, folder)
+    unit = Unit(key=f"conjunto_aprendizaje:{folder}", kind="dataset")
+    unit.add_file(manifest)
+    unit.add_file(record)
+    unit.need(
+        "experimento.particiones",
+        {"particion_id": dataset.split_id},
+        f"falta la partición {dataset.split_id}",
+    )
+    for row in dataset.rows:
+        unit.need(
+            "simulacion.etiquetas",
+            {"etiqueta_id": row.label_id},
+            f"falta la etiqueta {row.label_id} de {row.scenario_id}",
+        )
+    unit.add(
+        "aprendizaje.conjuntos",
+        {
+            "conjunto_id": dataset.dataset_id,
+            "particion_id": dataset.split_id,
+            "caso_id": dataset.case_id,
+            "caso_version": dataset.case_version,
+            "orden_entradas": dataset.input_order,
+            "orden_salidas": dataset.output_order,
+            "etiquetas_entrenamiento": len(dataset.rows_of("train")),
+            "etiquetas_validacion": len(dataset.rows_of("validation")),
+            "etiquetas_excluidas": len(dataset.excluded),
+            "motivos_exclusion": [item.model_dump(mode="json") for item in dataset.excluded],
+            "huella_conjunto": record.sha256,
+            "creado_en": stored.manifest.created_at,
+        },
+        record,
+    )
+    for row in dataset.rows:
+        unit.add(
+            "aprendizaje.conjunto_etiquetas",
+            {
+                "conjunto_id": dataset.dataset_id,
+                "etiqueta_id": row.label_id,
+                "asignacion": row.assignment,
+            },
+            record,
+        )
+    return unit
+
+
+# --- entrenamiento --------------------------------------------------------------------------------
+
+
+def _training_manifest(workspace: Path, folder: str) -> tuple[FileRecord, TrainingManifest]:
+    record, data = read_file(workspace, DATA_ROOT, f"{folder}/{MANIFEST}", "manifest")
+    return record, TrainingManifest.model_validate_json(data)
+
+
+def training_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+    """La unidad de un entrenamiento publicado (mediana o XGBoost)."""
+    manifest_record, manifest = _training_manifest(workspace, folder)
+    if manifest.algorithm == "median":
+        stored = read_training(workspace / folder)
+        model, split_id = stored.model, stored.model.split_id
+        case_id, version = model.case_id, model.case_version
+    else:
+        boosted = read_xgboost(workspace / folder)
+        model, split_id = boosted.model, boosted.model.split_id
+        case_id, version = model.case_id, model.case_version
+    _case(cases, case_id, version, folder)
+    unit = Unit(key=f"entrenamiento:{folder}", kind="training")
+    unit.add_file(manifest_record)
+    record_file, data = read_file(
+        workspace,
+        DATA_ROOT,
+        f"{folder}/{TRAINING_FILE}",
+        "training",
+        expected=manifest.files[TRAINING_FILE],
+        manifest=manifest_record.artifact_id,
+    )
+    record = TrainingRecord.model_validate_json(data)
+    unit.add_file(record_file)
+    others = sorted(name for name in manifest.files if name != TRAINING_FILE)
+    for name in others:
+        kind = (
+            "model"
+            if name == MODEL_FILE
+            else "cross_validation"
+            if name == CROSS_VALIDATION_FILE
+            else "booster"
+        )
+        unit.add_file(
+            verified_record(
+                workspace,
+                DATA_ROOT,
+                f"{folder}/{name}",
+                kind,
+                manifest.files[name],
+                manifest_record.artifact_id,
+            )
+        )
+    unit.need(
+        "aprendizaje.conjuntos",
+        {"conjunto_id": record.dataset_id},
+        f"falta el conjunto {record.dataset_id}",
+    )
+    environment = entorno_row(record.environment)
+    unit.add("control.entornos", environment, record_file)
+    unit.add(
+        "aprendizaje.entrenamientos",
+        {
+            "entrenamiento_id": record.training_id,
+            "conjunto_id": record.dataset_id,
+            "algoritmo": ALGORITHMS[record.algorithm],
+            "configuracion": record.configuration,
+            "semilla": record.seed,
+            "particiones_entrenamiento": list(record.fit_partitions),
+            "politica_reajuste": record.refit_policy,
+            "version_libreria": record.library_version,
+            "entorno_id": environment["entorno_id"],
+            "estado": record.status,
+            "inicio": record.started_at,
+            "fin": record.finished_at,
+            "duracion_s": record.duration_s,
+        },
+        record_file,
+    )
+    for scope, value in record.train_mae_s.items():
+        unit.add(
+            "aprendizaje.metricas_modelo",
+            _metric(record.training_id, split_id, "train", "mae", scope, value, "s"),
+            record_file,
+        )
+    return unit
+
+
+def _metric(  # noqa: PLR0913, PLR0917  (cada columna de la métrica)
+    training_id: str,
+    split_id: str,
+    assignment: str,
+    metric: str,
+    scope: str,
+    value: float | None,
+    unit: str,
+    numerator: int | None = None,
+    denominator: int | None = None,
+) -> Row:
+    return {
+        "entrenamiento_id": training_id,
+        "particion_id": split_id,
+        "asignacion": assignment,
+        "metrica": metric,
+        "alcance": scope,
+        "valor": value,
+        "unidad": unit,
+        "numerador": numerator,
+        "denominador": denominator,
+        "version_calculo": CALCULATION,
+    }
+
+
+# --- selección ------------------------------------------------------------------------------------
+
+
+def _training_folders(workspace: Path, case_id: str) -> dict[str, str]:
+    """La carpeta de cada entrenamiento publicado del caso, por su identificador."""
+    found: dict[str, str] = {}
+    for folder in children(workspace / TRAININGS / case_id):
+        relative = folder.relative_to(workspace).as_posix()
+        try:
+            _, manifest = _training_manifest(workspace, relative)
+        except (DomainError, ValueError):
+            continue
+        found[manifest.training_id] = relative
+    return found
+
+
+def _model_row(workspace: Path, folder: str, selection: ModelSelection) -> tuple[Row, str, str]:
+    """La fila de ``aprendizaje.modelos`` de un entrenamiento, su modelo y su algoritmo."""
+    _, manifest = _training_manifest(workspace, folder)
+    if manifest.algorithm == "median":
+        stored = read_training(workspace / folder)
+        model_id, inputs, outputs = (
+            stored.model.model_id,
+            stored.model.input_order,
+            stored.model.output_order,
+        )
+        record, libraries = stored.record, {}
+        split_id, dataset_id = stored.model.split_id, stored.model.dataset_id
+    else:
+        boosted = read_xgboost(workspace / folder)
+        model_id, inputs, outputs = (
+            boosted.model.model_id,
+            boosted.model.input_order,
+            boosted.model.output_order,
+        )
+        record, libraries = boosted.record, {"xgboost": boosted.model.library_version}
+        split_id, dataset_id = boosted.model.split_id, boosted.model.dataset_id
+    if dataset_id != selection.dataset_id or split_id != selection.split_id:
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA, "el modelo no es del conjunto de la selección", folder
+        )
+    row: Row = {
+        "modelo_id": model_id,
+        "estado_manifiesto": "draft",
+        "caso_id": selection.case_id,
+        "caso_version": selection.case_version,
+        "algoritmo": ALGORITHMS[manifest.algorithm],
+        "orden_entradas": inputs,
+        "orden_tramos_variables": outputs,
+        "version_reglas": selection.rules_version,
+        "particion_id": split_id,
+        "conjunto_id": dataset_id,
+        "entrenamiento_id": record.training_id,
+        "particiones_entrenamiento": list(record.fit_partitions),
+        "archivos": {f"{folder}/{name}": sha for name, sha in sorted(manifest.files.items())},
+        "entorno": {**record.environment, **libraries},
+        "dominio": None,
+        "huella_paquete": None,
+    }
+    return row, model_id, manifest.algorithm
+
+
+def _scenario_errors(
+    model_id: str, proposal: Proposal, outputs: Sequence[str], fixed_s: float
+) -> list[Row]:
+    rows: list[Row] = []
+    original = proposal.original_s or {}
+    final = proposal.final_s or {}
+    for output in [*outputs, "cycle"]:
+        if output == "cycle":
+            reference = math.fsum(proposal.label_s.values()) + fixed_s
+            predicted = proposal.cycle_original_s
+            corrected = proposal.cycle_final_s
+        else:
+            reference = proposal.label_s[output]
+            predicted = original.get(output)
+            corrected = final.get(output) if proposal.admissible else None
+        rows.append(
+            {
+                "modelo_id": model_id,
+                "escenario_id": proposal.scenario_id,
+                "salida": output,
+                "etiqueta_id": proposal.label_id,
+                "predicho_original_s": predicted,
+                "predicho_final_s": corrected,
+                "referencia_s": reference,
+                "error_original_s": None if predicted is None else predicted - reference,
+                "error_final_s": None if corrected is None else corrected - reference,
+                "estado_prediccion": proposal.status,
+            }
+        )
+    return rows
+
+
+def _validation_metrics(training_id: str, selection: ModelSelection, name: str) -> list[Row]:
+    summary = next(c for c in selection.candidates if c.name == name)
+    counts = summary.status_counts
+    evaluated = counts["accepted"] + counts["corrected"] + counts["rejected"]
+    admissible = counts["accepted"] + counts["corrected"]
+    split = selection.split_id
+    rows = [
+        _metric(training_id, split, "validation", "mae", scope, value, "s")
+        for scope, value in summary.mae_final_s.items()
+    ]
+    rows += [
+        _metric(
+            training_id,
+            split,
+            "validation",
+            "feasibility_original",
+            ALL,
+            None if evaluated == 0 else counts["accepted"] / evaluated,
+            "fracción",
+            counts["accepted"],
+            evaluated,
+        ),
+        _metric(
+            training_id,
+            split,
+            "validation",
+            "feasibility_final",
+            ALL,
+            summary.feasibility_after,
+            "fracción",
+            admissible,
+            evaluated,
+        ),
+        _metric(
+            training_id,
+            split,
+            "validation",
+            "coverage",
+            ALL,
+            summary.coverage,
+            "fracción",
+            admissible,
+            summary.scenarios,
+        ),
+        _metric(
+            training_id,
+            split,
+            "validation",
+            "rejections",
+            ALL,
+            float(counts["rejected"]),
+            "casos",
+            counts["rejected"],
+            summary.scenarios,
+        ),
+        _metric(
+            training_id,
+            split,
+            "validation",
+            "inference_failures",
+            ALL,
+            float(counts["failed"] + counts["invalid_input"]),
+            "casos",
+            counts["failed"] + counts["invalid_input"],
+            summary.scenarios,
+        ),
+    ]
+    return rows
+
+
+def selection_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+    """La unidad de una selección publicada."""
+    stored = read_selection(workspace / folder)
+    manifest = _manifest(workspace, folder)
+    record, data = read_file(
+        workspace,
+        DATA_ROOT,
+        f"{folder}/{SELECTION_FILE}",
+        "selection",
+        expected=stored.manifest.files[SELECTION_FILE],
+        manifest=manifest.artifact_id,
+    )
+    selection = ModelSelection.model_validate_json(data)
+    _case(cases, selection.case_id, selection.case_version, folder)
+    if selection.winner_model_id is None:
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA, "la selección no eligió ningún modelo: no se carga", folder
+        )
+    unit = Unit(key=f"seleccion:{folder}", kind="selection")
+    unit.add_file(manifest)
+    unit.add_file(record)
+    folders = _training_folders(workspace, selection.case_id)
+    unit.need(
+        "experimento.protocolos",
+        {"protocolo_id": selection.protocol_id},
+        f"falta el protocolo {selection.protocol_id}",
+    )
+    outputs, fixed_s = _dataset_shape(workspace, selection)
+    for name in COMPETITORS:
+        summary = next(c for c in selection.candidates if c.name == name)
+        training_id = summary.training_id
+        if training_id is None or training_id not in folders:
+            raise CargaError(
+                ErrorCode.INPUT_SCHEMA, f"falta el entrenamiento de {name}: {training_id}", folder
+            )
+        unit.need(
+            "aprendizaje.entrenamientos",
+            {"entrenamiento_id": training_id},
+            f"falta el entrenamiento {training_id}",
+        )
+        row, model_id, _ = _model_row(workspace, folders[training_id], selection)
+        if model_id != summary.model_id:
+            raise CargaError(
+                ErrorCode.INPUT_SCHEMA, f"el modelo de {name} no es el de la selección", folder
+            )
+        unit.add("aprendizaje.modelos", row, record)
+        for proposal in selection.proposals:
+            if proposal.candidate == name:
+                for error in _scenario_errors(model_id, proposal, outputs, fixed_s):
+                    unit.add("aprendizaje.errores_por_escenario", error, record)
+        for metric in _validation_metrics(training_id, selection, name):
+            unit.add("aprendizaje.metricas_modelo", metric, record)
+    unit.add(
+        "aprendizaje.seleccion",
+        {
+            "seleccion_id": selection.selection_id,
+            "particion_id": selection.split_id,
+            "protocolo_id": selection.protocol_id,
+            "huella_seleccion": record.sha256,
+            "criterios": {
+                "orden": selection.criteria,
+                "margen_demora_s": selection.delay_margin_s,
+                "margen_precision_s": selection.precision_margin_s,
+                "regla_semillas": selection.selection_rule,
+                "semillas": selection.seeds,
+                "resultados": [r.model_dump(mode="json") for r in selection.results],
+                "intervalos": [i.model_dump(mode="json") for i in selection.intervals],
+            },
+            "candidatos": [c.model_dump(mode="json") for c in selection.candidates],
+            "modelo_ganador_id": selection.winner_model_id,
+            "motivo": selection.reason,
+            "decidido_en": stored.manifest.created_at,
+        },
+        record,
+    )
+    return unit
+
+
+def _dataset_shape(workspace: Path, selection: ModelSelection) -> tuple[list[str], float]:
+    """El orden de salidas y los segundos fijos del conjunto de la selección (para el ciclo)."""
+    for folder in children(workspace / DATASETS / selection.case_id):
+        try:
+            stored = read_dataset(folder)
+        except DomainError:
+            continue
+        if stored.dataset.dataset_id == selection.dataset_id:
+            return stored.dataset.output_order, stored.dataset.fixed_s
+    raise CargaError(
+        ErrorCode.INPUT_SCHEMA, f"falta el conjunto {selection.dataset_id}", selection.dataset_id
+    )

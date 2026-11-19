@@ -15,7 +15,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from semaforo.aprendizaje.dataset import DATASETS
+from semaforo.aprendizaje.model_selection import SELECTIONS
 from semaforo.aprendizaje.split_store import SPLITS
+from semaforo.aprendizaje.train import TRAININGS
 from semaforo.bd.carga.caso import CASES, PROTOCOLS, SCENARIOS
 from semaforo.bd.carga.decisiones import DECISIONS
 from semaforo.bd.carga.hitos import MILESTONES
@@ -50,6 +53,9 @@ KINDS = (
     "search",
     "run",
     "comparators",
+    "dataset",
+    "training",
+    "selection",
     "milestone",
     "decision",
 )
@@ -183,6 +189,10 @@ def discover(workspace: Path) -> Sources:
             )
         )
     items += _folders(workspace, "comparators", COMPARATORS, "comparadores")
+    # Aprendizaje (DEV16): conjunto, entrenamientos y selección, en ese orden.
+    items += _folders(workspace, "dataset", DATASETS, "conjunto_aprendizaje")
+    items += _folders(workspace, "training", TRAININGS, "entrenamiento")
+    items += _folders(workspace, "selection", SELECTIONS, "seleccion")
     for kind, family, label in (
         ("milestone", MILESTONES, "hito"),
         ("decision", DECISIONS, "decision"),
