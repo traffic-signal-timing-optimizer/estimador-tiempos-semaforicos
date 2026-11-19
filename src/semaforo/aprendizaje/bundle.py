@@ -577,7 +577,13 @@ def publish_bundle(
             "case_id",
         )
     contents = bundle.contents()
-    unsafe = [name for name in contents if SAFE_FOLDER.fullmatch(Path(name).stem) is None]
+    unsafe = [
+        name
+        for name in contents
+        if Path(name).name != name
+        or Path(name).suffix != ".json"
+        or SAFE_FOLDER.fullmatch(Path(name).stem) is None
+    ]
     if MANIFEST_FILE in contents or unsafe:
         raise DomainError(ErrorCode.PATH_NOT_ALLOWED, "un archivo no sirve como nombre", "files")
     files = {name: sha256_bytes(data) for name, data in sorted(contents.items())}

@@ -72,6 +72,7 @@ from semaforo.referencias.selection import (
 from semaforo.simulacion.demand_inputs import read_routes, read_scenario, read_vehicle_types
 from semaforo.simulacion.environment import PROJECT_ROOT, process_environment
 from semaforo.simulacion.runner import find_sumo, sumo_version
+from semaforo.trazabilidad.paths import check_relative_path
 
 __all__ = [
     "MAX_WORKERS",
@@ -88,6 +89,7 @@ __all__ = [
 ]
 
 MAX_WORKERS = 4  # D9 de DEV16: a lo sumo 4 simulaciones a la vez
+MAX_CONFIGS = 64  # configuraciones de XGBoost en un --config (DEV17 F5, S2)
 MIB = 1024 * 1024
 GIB = 1024**3
 POLICIES: dict[str, IncidentPolicy] = {
@@ -130,8 +132,8 @@ def _grid(config: Path | None) -> list[XGBoostConfig] | None:
     if config is None:
         return None
     data = read_json(config, "configuraciones")
-    if not isinstance(data, list) or not data:
-        raise _bad("las configuraciones deben ser una lista no vacía", "config")
+    if not isinstance(data, list) or not data or len(data) > MAX_CONFIGS:  # pyright: ignore[reportUnknownArgumentType]
+        raise _bad(f"las configuraciones deben ser una lista de 1 a {MAX_CONFIGS}", "config")
     try:
         items: list[object] = list(data)  # pyright: ignore[reportUnknownArgumentType]
         return [XGBoostConfig.model_validate(item) for item in items]
@@ -183,7 +185,8 @@ def train_model(
 class SelectionConfig(FrozenModel):
     """``--config`` de ``model select``: dónde está cada insumo y las opciones de SUMO del caso.
 
-    Las rutas relativas se leen desde el espacio de trabajo; también se admiten absolutas.
+    Las rutas relativas se leen desde el espacio de trabajo; para leer también se admiten
+    absolutas. La bitácora, que se escribe, debe ser relativa y quedar dentro (S3).
     """
 
     schema_version: Literal["1.0.0"] = "1.0.0"
@@ -226,6 +229,13 @@ def _selection_config(path: Path) -> SelectionConfig:
         config = SelectionConfig.model_validate(read_json(path, "configuración de la selección"))
     except ValidationError as error:
         raise _bad(f"la configuración no es válida ({error.error_count()} problemas)") from error
+    try:
+        check_relative_path(config.journal)
+    except ValueError as error:
+        # La bitácora se escribe: queda dentro del espacio de trabajo (DEV17 F5, S3).
+        raise _bad(
+            f"la bitácora debe estar dentro del espacio de trabajo: {error}", "journal"
+        ) from error
     if config.selection_rule not in POLICIES:
         raise _bad(f"regla de selección desconocida: {config.selection_rule}", "selection_rule")
     return config
@@ -366,10 +376,12 @@ def select_model(  # noqa: PLR0913  (cada opción de la CLI queda a la vista)
         ),
     }
     gate = free_memory_gate(min_free_mb * MIB, lambda: memory_bytes()[1])
+    journal = workspace / config.journal
+    journal.parent.mkdir(parents=True, exist_ok=True)
     records = simulate_proposals(
         setup,
         proposals,
-        _path(workspace, config.journal),
+        journal,
         identity,
         workers=workers,
         can_start=gate,

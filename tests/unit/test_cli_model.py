@@ -211,7 +211,7 @@ def selection_config(tmp_path: Path, workspace: Path, trainings: dict[str, str])
         "sumo_options": {"lateral-resolution": 0.8},
         "selection_rule": "selection-1.2.0",
         "candidates": {name: str(workspace / folder) for name, folder in trainings.items()},
-        "journal": str(tmp_path / "bitacora.jsonl"),
+        "journal": "evidencia/bitacora.jsonl",
     }
     path = tmp_path / "seleccion.json"
     path.write_text(json.dumps(config), encoding="utf-8")

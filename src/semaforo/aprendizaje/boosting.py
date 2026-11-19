@@ -94,6 +94,8 @@ TIE_S = 0.5
 DEPTHS = (2, 3)
 TREES = (50, 150, 300)
 InputSet = Literal["vector", "vector_summary"]
+MAX_DEPTH = 12
+MAX_TREES = 2000
 INPUT_SETS: tuple[InputSet, ...] = ("vector", "vector_summary")
 CROSS_VALIDATION_FILE = "validacion_cruzada.json"
 BOOSTER_PREFIX = "xgb_"
@@ -103,17 +105,21 @@ MAX_FILE_BYTES = 16 * 1024 * 1024
 
 
 class XGBoostConfig(FrozenModel):
-    """Una configuración de D14: lo que cambia entre las 12 y lo que es igual en todas."""
+    """Una configuración de D14: lo que cambia entre las 12 y lo que es igual en todas.
 
-    config_id: str
-    max_depth: int = Field(ge=1)
-    n_estimators: int = Field(ge=1)
+    Los topes (DEV17 F5, S2) evitan que una configuración leída de un archivo deje al equipo
+    entrenando sin fin; las 12 de D14 quedan muy por debajo y su JSON no cambia.
+    """
+
+    config_id: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")
+    max_depth: int = Field(ge=1, le=MAX_DEPTH)
+    n_estimators: int = Field(ge=1, le=MAX_TREES)
     inputs: InputSet
-    learning_rate: float = 0.05
-    min_child_weight: float = 2.0
-    subsample: float = 1.0
-    colsample_bytree: float = 1.0
-    reg_lambda: float = 1.0
+    learning_rate: float = Field(default=0.05, gt=0, le=1)
+    min_child_weight: float = Field(default=2.0, ge=0)
+    subsample: float = Field(default=1.0, gt=0, le=1)
+    colsample_bytree: float = Field(default=1.0, gt=0, le=1)
+    reg_lambda: float = Field(default=1.0, ge=0)
     objective: Literal["reg:absoluteerror"] = "reg:absoluteerror"
     tree_method: Literal["exact"] = "exact"
 

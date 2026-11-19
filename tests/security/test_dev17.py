@@ -18,16 +18,25 @@ Datos sintéticos, sin SUMO.
 import json
 import pickle
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 import xgboost as xgb
+from pydantic import ValidationError
 
 from learning_tools import NOW, case_dataset
 from scenario_tools import the_case
-from semaforo.aprendizaje.boosting import XGBoostConfig, publish_xgboost, train_xgboost
+from semaforo.app.model_commands import select_model, train_model
+from semaforo.aprendizaje.boosting import (
+    XGBoostConfig,
+    configuration_grid,
+    publish_xgboost,
+    train_xgboost,
+)
 from semaforo.aprendizaje.bundle import build_bundle, publish_bundle, read_bundle
+from semaforo.aprendizaje.dataset import publish_dataset
 from semaforo.aprendizaje.train import publish_training, train_median
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.trazabilidad.hashing import sha256_bytes
@@ -260,3 +269,75 @@ def test_a_manifest_naming_a_path_outside_the_folder_is_rejected(tmp_path: Path)
     (folder / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     error = rejected(folder)
     assert getattr(error, "code", None) in {ErrorCode.PATH_NOT_ALLOWED, ErrorCode.INPUT_SCHEMA}
+
+
+# --- DEV17 F5: nombres de archivo, configuraciones y bitácora (S1 a S3) --------------------------
+
+
+def test_a_bundle_file_name_outside_the_folder_is_not_published(tmp_path: Path) -> None:
+    data = case_dataset()
+    trained = train_median(data, {"commit": "abc"}, clock=lambda: NOW)
+    training = publish_training(tmp_path / "e", trained, clock=lambda: NOW).folder
+    bundle = build_bundle(the_case(), data, training)
+    for name in ("../modelo.json", "sub/modelo.json", "modelo.pkl"):
+        forged = replace(bundle, model_files={**bundle.model_files, name: b"{}"})
+        with pytest.raises(DomainError) as caught:
+            publish_bundle(tmp_path / "p", forged, {})
+        assert caught.value.code == ErrorCode.PATH_NOT_ALLOWED
+    assert not (tmp_path / "p").exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"n_estimators": 10**9},
+        {"max_depth": 1000},
+        {"learning_rate": 0.0},
+        {"subsample": 2.0},
+        {"config_id": "../fuera"},
+        {"config_id": "x" * 65},
+    ],
+    ids=["arboles", "profundidad", "tasa", "submuestra", "ruta", "largo"],
+)
+def test_an_unbounded_xgboost_configuration_is_rejected(change: dict[str, Any]) -> None:
+    base = {"config_id": "d2-n010-vector", "max_depth": 2, "n_estimators": 10, "inputs": "vector"}
+    with pytest.raises(ValidationError):
+        XGBoostConfig.model_validate({**base, **change})
+
+
+def test_the_twelve_d14_configurations_are_within_the_limits() -> None:
+    assert len(configuration_grid()) == 12
+
+
+def test_too_many_configurations_are_rejected(tmp_path: Path) -> None:
+    config = {"config_id": "c", "max_depth": 2, "n_estimators": 10, "inputs": "vector"}
+    path = tmp_path / "grid.json"
+    path.write_text(json.dumps([config] * 65), encoding="utf-8")
+    workspace = tmp_path / "datos"
+    published = publish_dataset(workspace, case_dataset(), clock=lambda: NOW)
+    with pytest.raises(DomainError) as caught:
+        train_model(workspace, published.folder, "xgboost", path, environment={})
+    assert caught.value.code == ErrorCode.INPUT_SCHEMA
+
+
+@pytest.mark.parametrize(
+    "journal", ["/var/bitacora.jsonl", "C:/bitacora.jsonl", "../bitacora.jsonl", "a/../../b"]
+)
+def test_the_selection_journal_stays_in_the_workspace(tmp_path: Path, journal: str) -> None:
+    path = tmp_path / "seleccion.json"
+    config = {
+        "case_dir": "c",
+        "protocol": "p",
+        "scenarios": "s",
+        "routes": "r",
+        "vehicle_types": "t",
+        "current_program": "g",
+        "sumo_options": {},
+        "selection_rule": "selection-1.2.0",
+        "candidates": {"median": "m"},
+        "journal": journal,
+    }
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(DomainError) as caught:
+        select_model(tmp_path / "datos", tmp_path / "conjunto", path)
+    assert (caught.value.code, caught.value.field) == (ErrorCode.INPUT_SCHEMA, "journal")
