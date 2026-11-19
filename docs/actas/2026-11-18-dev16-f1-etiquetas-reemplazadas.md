@@ -39,4 +39,50 @@ Las 6 etiquetas viejas quedan **reemplazadas** por las nuevas. Son el registro d
 
 ## Resultado
 
-Pendiente: se completa al terminar la reconstrucción y la conciliación.
+**Aplicada el 2026-11-18.** La base vigente tiene las 40 etiquetas del conjunto de desarrollo y las 972 corridas que faltaban.
+
+### Primer intento: detenido por memoria
+
+La primera `bd reconstruir preparar` (08:03, candidata `semaforo_candidata_20261118130330`) llegó a 7,4 GB y siguió subiendo unos 2 MB/s, con 1,2 GB libres en el equipo. Se detuvo a las 11:00 para no comprometer la base vigente, que se verificó después en solo lectura: sus 11 379 archivos raíz no habían cambiado. Su registro está en `datos/reportes/bd/dev16-f1-20261118/preparar-detenida-memoria.log`.
+
+**Causa:** la conciliación (`bd/conciliacion.py`) recalculaba las métricas de todas las corridas y las guardaba juntas hasta compararlas. Con 6 636 corridas no cabe en memoria. Se midió antes en base desechable que la carga de corridas no acumula memoria (1 500 corridas, unos 70 MB estables).
+
+**Corrección** (commit `3239e01`): cada corrida se recalcula justo antes de compararla y se suelta. Las comparaciones no cambian. Las 33 pruebas de conciliación, cobertura y controles pasan.
+
+### Segundo intento
+
+| Paso | Resultado |
+|---|---|
+| P0 la base vigente coincide con su referencia | ok, con `--sin-referencia`: `docs/bd/huellas.json` era del 2026-11-08 y la base tenía cargas posteriores legítimas |
+| P1 candidata | `semaforo_candidata_20261118191812` |
+| P2 carga de lo publicado | ok, 6 690 unidades cargadas |
+| P3 conciliación | ok |
+| P4 regeneración desde cero | ok, misma huella |
+| P5 respaldo restaurado con la misma huella | ok, `datos/reportes/bd/dev16-f1-20261118/respaldos/sql-afadf606c1a2065b/20261119T002137Z.dump` |
+| P6 pruebas `-m bd` en bases desechables | 160 de 161. Falló `test_a_failed_P9_rollback_reports_the_uncertain_state`, la prueba inestable conocida desde DEV31 F6 (pendiente para el final del desarrollo por decisión del PO). Repetida con su módulo: 18 de 18 |
+| P7 huellas | esquema `sql-afadf606c1a2065b`, contenido `58aced7279642b99e6b4f8fea2f1467ac1f9a2a3a26f69b01595315fe78fee8d`, reglas `008f66d8965fa3fc65dff9090e3f9a4a0fac4b548be3aff2693720cdffb3fbc6` |
+| D11 | **aprobada por el PO** el 2026-11-18 |
+| P8 cambio de nombre | ok; la vigente anterior quedó como `semaforo_anterior_20261118_dev16f1` (D12: no se borra) |
+| P9 verificación de la base nueva | ok, las tres huellas coinciden |
+
+La memoria del proceso se mantuvo cerca de 800 MB (vigilancia cada 2 minutos en `vigilancia-memoria.log`). El esquema y las reglas no cambiaron; solo el contenido. Las huellas nuevas están en `docs/bd/huellas.json` (commit `d611a0f`).
+
+### Antes y después
+
+| | Base anterior | Base vigente |
+|---|---|---|
+| Etiquetas `CASO001_DEV16_DESARROLLO_V2` | 34 con referencia | 39 con referencia y 1 sin referencia |
+| Etiquetas del lote viejo (`CASO001_DEV16_DESARROLLO`) | 0 | 0 |
+| Corridas | 5 664 | 6 636 |
+| Archivos no cargables | 975 | 3 (las 3 corridas de octubre, ya con decisión `accepted_risk`) |
+
+### Conciliación de la base vigente
+
+`bd conciliar`: **coincide**, con 132 992 archivos y 6 636 corridas, todas recalculadas, y 0 diferencias. Cobertura: 6 693 publicadas, 6 690 cargadas, 3 excluidas con decisión, ninguna pendiente, ninguna falta y ninguna sobra. Hay 130 manifiestos de métricas 1.0.0 sin huella del protocolo (los de DEV31, ya conocidos).
+
+Los registros de cada paso están en `datos/reportes/bd/dev16-f1-20261118/`: `preparar.log`, `p6-pruebas.log`, `cambiar.log` y `conciliar.log`.
+
+### Quedan para decidir
+
+- La candidata a medio armar del primer intento (`semaforo_candidata_20261118130330`) y una base desechable que quedó de una ejecución interrumpida (`semaforo_pruebas_33784_cc04b75f`). Se borran solo con la confirmación del PO.
+- La prueba inestable de P9 sigue pendiente para el final del desarrollo.
