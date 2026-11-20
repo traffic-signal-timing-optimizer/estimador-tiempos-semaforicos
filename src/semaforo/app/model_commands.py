@@ -53,6 +53,7 @@ from semaforo.aprendizaje.validation_runs import (
     ValidationSetup,
     simulate_proposals,
 )
+from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
 from semaforo.caso.json_input import read_json
 from semaforo.caso.network_map import build_network_map
@@ -464,11 +465,11 @@ def package_model(
         DomainError: MODEL_INCOMPATIBLE si el entrenamiento, el conjunto y el caso no coinciden;
             lo que lanzan la lectura verificada y la publicación.
     """
-    case = read_case(case_path)
+    case, order = read_case(case_path), read_case_order(case_path)
     dataset = read_dataset(dataset_folder).dataset
-    bundle = build_bundle(case, dataset, training_folder)
+    bundle = build_bundle(case, dataset, training_folder, order)
     published = publish_bundle(workspace, bundle, _packager())
-    return _bundle_result(read_bundle(published.folder, case), "published", workspace)
+    return _bundle_result(read_bundle(published.folder, case, order), "published", workspace)
 
 
 def freeze_model(
@@ -481,13 +482,13 @@ def freeze_model(
             el conjunto o el protocolo no son los del paquete; lo que lanzan la lectura y la
             publicación.
     """
-    case = read_case(case_path)
-    stored = read_bundle(bundle_folder, case)
+    case, order = read_case(case_path), read_case_order(case_path)
+    stored = read_bundle(bundle_folder, case, order)
     dataset = read_dataset(dataset_folder).dataset
     protocol = parse_protocol(read_json(protocol_path, "protocolo"))
     frozen = freeze_bundle(stored, dataset, protocol)
     published = publish_bundle(workspace, frozen, _packager())
-    return _bundle_result(read_bundle(published.folder, case), "published", workspace)
+    return _bundle_result(read_bundle(published.folder, case, order), "published", workspace)
 
 
 def verify_model(workspace: Path, bundle_folder: Path, case_path: Path) -> BundleResult:
@@ -496,5 +497,5 @@ def verify_model(workspace: Path, bundle_folder: Path, case_path: Path) -> Bundl
     Raises:
         DomainError: lo que lanza ``read_bundle`` (HASH_MISMATCH, MODEL_INCOMPATIBLE…).
     """
-    stored = read_bundle(bundle_folder, read_case(case_path))
+    stored = read_bundle(bundle_folder, read_case(case_path), read_case_order(case_path))
     return _bundle_result(stored, "valid", workspace)

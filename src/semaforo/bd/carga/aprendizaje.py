@@ -59,6 +59,7 @@ from semaforo.bd.carga.modelo import (
     read_file,
     verified_record,
 )
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import DomainError, ErrorCode
 
@@ -532,12 +533,22 @@ def _file_kind(name: str) -> str:
     return "model" if name == MODEL_FILE else "booster"
 
 
-def bundle_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+def bundle_unit(
+    workspace: Path,
+    folder: str,
+    cases: Mapping[tuple[str, str], Case],
+    orders: Mapping[tuple[str, str], AdjustOrder | None] | None = None,
+) -> Unit:
     """La unidad de un paquete del modelo publicado (DEV17 F4; D4 de F0).
 
     Da una fila **nueva** de ``aprendizaje.modelos``, con el identificador del paquete, su dominio y
     la huella del paquete completo. Las filas de DEV16 (los modelos en borrador de la selección) no
     se tocan. Espera a su entrenamiento.
+
+    El paquete se abre con el orden de ajuste del caso (``orders``). La base es el registro de lo
+    publicado, así que un paquete armado con las reglas del caso **sin** ese orden (los de DEV17 F4,
+    hallazgo I3) también se registra, con la versión de reglas que declara. Usarlo para consultar lo
+    impide ``read_bundle`` con el orden del caso.
     """
     manifest, data = read_file(workspace, DATA_ROOT, f"{folder}/{MANIFEST}", "manifest")
     listed = BundleManifest.model_validate_json(data)
@@ -551,7 +562,14 @@ def bundle_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Ca
     )
     contract = ModelManifest.model_validate_json(contract_data)
     _case(cases, contract.case_id, contract.case_version, folder)
-    stored = read_bundle(workspace / folder, cases[(contract.case_id, contract.case_version)])
+    key = (contract.case_id, contract.case_version)
+    order = None if orders is None else orders.get(key)
+    try:
+        stored = read_bundle(workspace / folder, cases[key], order)
+    except DomainError as error:
+        if order is None or error.code != ErrorCode.MODEL_INCOMPATIBLE:
+            raise
+        stored = read_bundle(workspace / folder, cases[key])
     if stored.bundle.manifest != contract or stored.manifest != listed:
         raise CargaError(ErrorCode.HASH_MISMATCH, "el paquete cambió mientras se leía", folder)
     unit = Unit(key=f"paquete:{folder}", kind="bundle")

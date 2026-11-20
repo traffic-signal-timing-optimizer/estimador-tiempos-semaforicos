@@ -74,6 +74,7 @@ from semaforo.aprendizaje.train import (
     read_training,
 )
 from semaforo.datos.scenario_set import SAFE_FOLDER
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
 from semaforo.dominio.case_rules import EPSILON
@@ -478,8 +479,14 @@ def _trained(
     return model, record, files
 
 
-def _check_case(case: Case, model: MedianModel | XGBoostModel, rules: str) -> None:
-    """Exige que el modelo sea del caso vigente (``MODEL_INCOMPATIBLE`` si no)."""
+def _check_case(
+    case: Case, order: AdjustOrder | None, model: MedianModel | XGBoostModel, rules: str
+) -> None:
+    """Exige que el modelo sea del caso vigente (``MODEL_INCOMPATIBLE`` si no).
+
+    Las reglas incluyen el orden de ajuste del caso (I3 de DEV17): un paquete armado con otro orden,
+    o sin el orden que el caso tiene, no se abre.
+    """
     if (model.case_id, model.case_version) != (case.case_id, case.case_version):
         raise _incompatible(
             f"el modelo es del caso {model.case_id} {model.case_version}, "
@@ -492,12 +499,18 @@ def _check_case(case: Case, model: MedianModel | XGBoostModel, rules: str) -> No
         raise _incompatible(
             "el modelo no tiene el orden de salidas del caso", "variable_slot_order"
         )
-    if rules != prepare(case).rules_version:
-        raise _incompatible("el modelo es de otras reglas de tiempos", "rules_version")
+    if rules != prepare(case, order).rules_version:
+        raise _incompatible(
+            "el modelo es de otras reglas de tiempos o de otro orden de ajuste", "rules_version"
+        )
 
 
-def build_bundle(case: Case, dataset: Dataset, training_folder: Path) -> Bundle:
+def build_bundle(
+    case: Case, dataset: Dataset, training_folder: Path, order: AdjustOrder | None = None
+) -> Bundle:
     """Arma el paquete (``draft``) del entrenamiento publicado en ``training_folder``.
+
+    ``order`` es el orden de ajuste del caso; la versión de las reglas del paquete lo incluye.
 
     Raises:
         TrazabilidadError: si el entrenamiento no pasa su propia verificación.
@@ -507,8 +520,8 @@ def build_bundle(case: Case, dataset: Dataset, training_folder: Path) -> Bundle:
     model, record, files = _trained(training_folder)
     if model.dataset_id != dataset.dataset_id:
         raise _incompatible("el modelo no se entrenó con este conjunto", "dataset_id")
-    rules = prepare(case).rules_version
-    _check_case(case, model, rules)
+    rules = prepare(case, order).rules_version
+    _check_case(case, order, model, rules)
     domain = build_domain(case, dataset)
     environment = dict(record.environment)
     if isinstance(model, XGBoostModel):
@@ -676,8 +689,8 @@ def _predictor(model: MedianModel | XGBoostModel, files: Mapping[str, bytes]) ->
     return load_predictor(model, files)
 
 
-def read_bundle(folder: Path, case: Case) -> StoredBundle:
-    """Abre el paquete de ``folder`` para el caso vigente ``case`` (ver el módulo).
+def read_bundle(folder: Path, case: Case, order: AdjustOrder | None = None) -> StoredBundle:
+    """Abre el paquete de ``folder`` para el caso vigente ``case`` y su orden de ajuste ``order``.
 
     Raises:
         TrazabilidadError: PATH_NOT_ALLOWED si hay enlaces o rutas fuera; INPUT_SCHEMA si falta,
@@ -703,7 +716,7 @@ def read_bundle(folder: Path, case: Case) -> StoredBundle:
     if set(data) != {MODEL_MANIFEST_FILE, DOMAIN_FILE, *names}:
         raise _missing("los archivos no son los del modelo")
     _consistent(stored, manifest, domain, model)
-    _check_case(case, model, manifest.rules_version)
+    _check_case(case, order, model, manifest.rules_version)
     check_compatible(domain, case)
     model_files = {name: data[name] for name in names}
     predictor = _predictor(model, model_files)

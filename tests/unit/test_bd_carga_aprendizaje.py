@@ -42,6 +42,7 @@ from semaforo.bd.carga.aprendizaje import (
 from semaforo.bd.carga.fuentes import discover
 from semaforo.bd.carga.modelo import CargaError, Unit
 from semaforo.datos.scenario_set import read_scenario_set
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.errors import DomainError
 from semaforo.dominio.feasibility import prepare
 from semaforo.trazabilidad.hashing import sha256_bytes
@@ -242,6 +243,37 @@ def test_a_bundle_row_is_new_and_keeps_the_dev16_rows(tmp_path: Path) -> None:
     }
     assert old.isdisjoint(new)
     assert all(row["dominio"] is None for row in selection.rows["aprendizaje.modelos"])
+
+
+def an_order() -> AdjustOrder:
+    case = the_case()
+    slots = [slot.id for slot in case.slots if slot.kind == "variable"]
+    return AdjustOrder(
+        case_id=case.case_id,
+        case_version=case.case_version,
+        cut_order=slots[::-1],
+        evidence=["prueba"],
+    )
+
+
+def test_a_bundle_with_the_case_order_is_loaded(tmp_path: Path) -> None:
+    """I3 de DEV17: el paquete nuevo se arma con el orden del caso y se carga con él."""
+    workspace, folders, _ = published(tmp_path)
+    data = read_dataset(workspace / folders["dataset"]).dataset
+    order = an_order()
+    bundle = build_bundle(the_case(), data, workspace / folders["median"], order)
+    folder = publish_bundle(workspace, bundle, {"commit": "abc"}, clock=lambda: NOW).folder
+    key = (the_case().case_id, the_case().case_version)
+    unit = bundle_unit(workspace, folder.relative_to(workspace).as_posix(), CASES, {key: order})
+    assert len(unit.rows["aprendizaje.modelos"]) == 1
+
+
+def test_a_bundle_without_the_case_order_is_still_registered(tmp_path: Path) -> None:
+    """Los paquetes de DEV17 F4 siguen en la base: es el registro de lo publicado."""
+    workspace, folders = with_bundles(tmp_path)
+    key = (the_case().case_id, the_case().case_version)
+    unit = bundle_unit(workspace, folders["bundle_median"], CASES, {key: an_order()})
+    assert len(unit.rows["aprendizaje.modelos"]) == 1
 
 
 def test_an_altered_bundle_is_not_loaded(tmp_path: Path) -> None:

@@ -18,7 +18,7 @@ la huella de contenido de la base (QA36). Solo puede haber una carga a la vez.
 
 import importlib.metadata
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +37,8 @@ from semaforo.bd.carga.aprendizaje import (
     training_unit,
 )
 from semaforo.bd.carga.caso import (
+    CASE_FILE,
+    CASES,
     case_unit,
     protocol_unit,
     scenario_set_unit,
@@ -67,7 +69,9 @@ from semaforo.bd.carga.referencias import (
 from semaforo.bd.conexion import CARGA, BdError, Connection, connect
 from semaforo.bd.esquema import installed_version, schema_version
 from semaforo.bd.verificacion import content_hash
+from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.datos.scenario_set import read_scenario_set
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import DomainError, ErrorCode
@@ -488,6 +492,9 @@ class _Run:
     tally: _Tally
     sources: Sources
     cases: dict[tuple[str, str], Case] = field(default_factory=dict[tuple[str, str], Case])
+    orders: dict[tuple[str, str], AdjustOrder | None] = field(
+        default_factory=dict[tuple[str, str], AdjustOrder | None]
+    )
     decisions: DecisionIndex = field(default_factory=lambda: DecisionIndex({}))
 
     def wanted(self, kind: str) -> bool:
@@ -610,6 +617,8 @@ def _cases(run: _Run) -> None:
         case = found.get("case")
         if case is not None and unit is not None and _loaded_or_same(run, unit.key):
             run.cases[(case.case_id, case.case_version)] = case
+            path = run.workspace / CASES / source.name / CASE_FILE
+            run.orders[(case.case_id, case.case_version)] = read_case_order(path)
 
 
 def _loaded_or_same(run: _Run, key: str) -> bool:
@@ -764,11 +773,15 @@ def _comparators(run: _Run) -> None:
 
 def _learning(run: _Run) -> None:
     """Conjunto, entrenamientos y selección (DEV16) y paquetes (DEV17), en ese orden."""
+
+    def bundle(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
+        return bundle_unit(workspace, folder, cases, run.orders)
+
     builders = {
         "dataset": dataset_unit,
         "training": training_unit,
         "selection": selection_unit,
-        "bundle": bundle_unit,
+        "bundle": bundle,
     }
     for kind, build in builders.items():
         if not run.wanted(kind):
