@@ -3127,7 +3127,7 @@ erDiagram
 - **Qué guarda:** Cada consulta al modelo: entrada, propuesta original, plan final o rechazo, y tiempo por etapa (I4, I7).
 - **Grano:** Una fila por consulta
 - **Origen:** Solicitud (contrato request) y respuesta (contrato response), DEV18
-- **Estado de la fuente:** pendiente DEV18
+- **Estado de la fuente:** existe desde DEV18 F4 (derivados/consultas: solicitud, respuesta y manifiesto de cada consulta)
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** Sí, si la fila tiene escenario (`escenario_id`) de una prueba no abierta.
 - **Visible porque:** No aplica.
@@ -3162,7 +3162,7 @@ erDiagram
 - **Qué guarda:** Duración propuesta y final de cada tramo en una consulta.
 - **Grano:** Una fila por consulta y tramo
 - **Origen:** response: original_variable_durations_s y plan.slot_durations_s
-- **Estado de la fuente:** pendiente DEV18
+- **Estado de la fuente:** existe desde DEV18 F4 (derivados/consultas: solicitud, respuesta y manifiesto de cada consulta)
 - **Filas estimadas en DEV16:** cientos
 - **Cegado de la prueba:** Sí. Hereda la visibilidad de `aprendizaje.consultas(request_id)`.
 - **Visible porque:** No aplica.
@@ -3186,7 +3186,7 @@ erDiagram
 - **Qué guarda:** Reglas incumplidas y errores de cada consulta.
 - **Grano:** Una fila por error de la respuesta
 - **Origen:** response: errors (code, field, message, artifact_id)
-- **Estado de la fuente:** pendiente DEV18
+- **Estado de la fuente:** existe desde DEV18 F4 (derivados/consultas: solicitud, respuesta y manifiesto de cada consulta)
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** Sí. Hereda la visibilidad de `aprendizaje.consultas(request_id)`.
 - **Visible porque:** No aplica.

@@ -24,6 +24,7 @@ from semaforo.bd.carga.caso import CASES, PROTOCOLS, SCENARIOS
 from semaforo.bd.carga.decisiones import DECISIONS
 from semaforo.bd.carga.hitos import MILESTONES
 from semaforo.datos.scenario_set import SCENARIO_SETS
+from semaforo.estimacion.store import QUERIES
 from semaforo.evaluacion.published_metrics import MANIFEST_FILE as METRICS_MANIFEST
 from semaforo.evaluacion.published_metrics import METRICS, RUNS
 from semaforo.referencias.comparators import COMPARATORS
@@ -58,6 +59,7 @@ KINDS = (
     "training",
     "selection",
     "bundle",
+    "query",
     "milestone",
     "decision",
 )
@@ -197,6 +199,8 @@ def discover(workspace: Path) -> Sources:
     items += _folders(workspace, "selection", SELECTIONS, "seleccion")
     # El paquete del modelo (DEV17), después de la selección.
     items += _folders(workspace, "bundle", BUNDLES, "paquete")
+    # Las consultas al modelo (DEV18), después de sus paquetes.
+    items += _folders(workspace, "query", QUERIES, "consulta")
     for kind, family, label in (
         ("milestone", MILESTONES, "hito"),
         ("decision", DECISIONS, "decision"),

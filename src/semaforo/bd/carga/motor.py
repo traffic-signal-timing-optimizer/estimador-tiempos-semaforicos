@@ -44,6 +44,7 @@ from semaforo.bd.carga.caso import (
     scenario_set_unit,
     scenario_unit,
 )
+from semaforo.bd.carga.consultas import query_unit
 from semaforo.bd.carga.corridas import PROGRAMS, SearchRun, run_unit
 from semaforo.bd.carga.decisiones import Decision, DecisionIndex, apply_decision, decision_unit
 from semaforo.bd.carga.fuentes import Source, Sources, children, discover, relative
@@ -157,6 +158,7 @@ FAST_SKIP = frozenset(
         "training",
         "selection",
         "bundle",
+        "query",
         "milestone",
         "decision",
     }
@@ -772,7 +774,7 @@ def _comparators(run: _Run) -> None:
 
 
 def _learning(run: _Run) -> None:
-    """Conjunto, entrenamientos y selección (DEV16) y paquetes (DEV17), en ese orden."""
+    """Conjunto, entrenamientos y selección (DEV16), paquetes (DEV17) y consultas (DEV18)."""
 
     def bundle(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
         return bundle_unit(workspace, folder, cases, run.orders)
@@ -782,6 +784,7 @@ def _learning(run: _Run) -> None:
         "training": training_unit,
         "selection": selection_unit,
         "bundle": bundle,
+        "query": query_unit,
     }
     for kind, build in builders.items():
         if not run.wanted(kind):
