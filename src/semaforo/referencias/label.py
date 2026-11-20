@@ -21,7 +21,6 @@ from typing import Literal, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from semaforo.datos.scenario_set import SAFE_FOLDER
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import ErrorCode
 from semaforo.dominio.timing import reconstruct
@@ -35,6 +34,7 @@ from semaforo.referencias.evaluation import (
 from semaforo.referencias.selection import CandidateScore, Selection
 from semaforo.trazabilidad.fs import publish_files, read_at_most
 from semaforo.trazabilidad.hashing import sha256_bytes
+from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import TrazabilidadError, utc_now
 from semaforo.trazabilidad.verify import read_verified
 

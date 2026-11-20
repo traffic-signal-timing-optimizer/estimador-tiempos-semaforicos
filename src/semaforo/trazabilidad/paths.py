@@ -1,8 +1,12 @@
 """Validación de rutas relativas dentro de una carpeta: manifiestos, copias y ejecuciones."""
 
+import re
 from pathlib import PureWindowsPath
 
 _LINE_BREAKING_CHARACTERS = "\t\n\r"
+
+SAFE_FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+"""Un nombre que sirve como carpeta o archivo publicado: sin rutas, espacios ni punto inicial."""
 
 
 def is_absolute_like(text: str) -> bool:

@@ -23,7 +23,6 @@ archivo de llegadas es el enlazado y tiene los vehículos anotados.
 """
 
 import json
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,6 +41,7 @@ from semaforo.dominio.scenario_spec import FamilyRow, ScenarioSpec, SpecInvalidE
 from semaforo.trazabilidad.fs import publish_files, read_at_most
 from semaforo.trazabilidad.hashing import sha256_bytes
 from semaforo.trazabilidad.ids import content_id
+from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import TrazabilidadError, utc_now
 from semaforo.trazabilidad.verify import read_verified
 
@@ -63,7 +63,6 @@ SPEC_FILE = "spec.json"
 SCENARIOS_DIR = "escenarios"
 SHORT_HASH = 8
 MAX_JSON_FILE_BYTES = 1024 * 1024
-SAFE_FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SHA256_PATTERN = r"^[a-f0-9]{64}$"
 
 

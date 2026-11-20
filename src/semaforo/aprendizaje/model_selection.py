@@ -36,12 +36,12 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from semaforo.aprendizaje.dataset import Dataset, DatasetRow
-from semaforo.datos.scenario_set import SAFE_FOLDER
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.dominio.feasibility import PreparedCase, correct
 from semaforo.trazabilidad.fs import publish_files, read_at_most
 from semaforo.trazabilidad.hashing import sha256_bytes
+from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import TrazabilidadError, utc_now
 from semaforo.trazabilidad.verify import read_verified
 
