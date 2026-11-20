@@ -213,4 +213,32 @@ def read_query(folder: Path) -> StoredQuery:
         raise DomainError(
             ErrorCode.INPUT_SCHEMA, "la respuesta no coincide con su manifiesto", RESPONSE_FILE
         )
+    if not _coherent(response):
+        raise DomainError(
+            ErrorCode.INPUT_SCHEMA, "el estado de la respuesta no cuadra con su plan", RESPONSE_FILE
+        )
     return StoredQuery(folder, manifest, request, response)
+
+
+def _coherent(response: PlanResponse) -> bool:
+    """El estado cuadra con lo que trae la respuesta (hallazgo I1 de DEV18 F5).
+
+    - ``accepted`` y ``corrected``: plan final y propuesta original de cada tramo variable;
+    - ``rejected``: propuesta original, sin plan;
+    - ``failed``: sin plan (la propuesta, si la hubo, no era un número finito);
+    - ``invalid_input`` y ``out_of_domain``: ni plan ni propuesta.
+    """
+    plan, original = response.plan, response.original_variable_durations_s
+    match response.status:
+        case "accepted" | "corrected":
+            return (
+                plan is not None
+                and original is not None
+                and set(original) <= set(plan.slot_durations_s)
+            )
+        case "rejected":
+            return plan is None and original is not None
+        case "failed":
+            return plan is None
+        case _:
+            return plan is None and original is None

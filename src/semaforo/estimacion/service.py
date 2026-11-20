@@ -31,6 +31,7 @@ evaluación, ni de forma indirecta (``tests/unit/test_arquitectura.py``; QA21).
 
 import math
 import time
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -61,7 +62,9 @@ PLAN_INFEASIBLE = "PLAN_INFEASIBLE"
 PREDICTION_FAILED = "PREDICTION_FAILED"
 STAGES = ("request", "domain", "predict", "correct", "compare")
 MAX_REQUEST_ERRORS = 20
+MAX_ECHO_CHARS = 200
 UNKNOWN_REQUEST = "sin_identificador"
+HIDDEN_CATEGORIES = frozenset({"Cc", "Cf"})
 
 
 @dataclass(frozen=True)
@@ -151,10 +154,35 @@ def _check_current(prepared: PreparedCase, current: Mapping[str, float]) -> None
         )
 
 
+def _hidden(text: str) -> bool:
+    return any(unicodedata.category(character) in HIDDEN_CATEGORIES for character in text)
+
+
+def _visible(text: str) -> str:
+    """``text`` sin caracteres de control ni invisibles (se escriben como ``<U+XXXX>``), recortado.
+
+    Lo que viene de una solicitud que no cumple su contrato se muestra en la consola: así no puede
+    mover el cursor, borrar líneas ni ocultar texto (hallazgo S1 de DEV18 F5).
+    """
+    shown = "".join(
+        f"<U+{ord(character):04X}>"
+        if unicodedata.category(character) in HIDDEN_CATEGORIES
+        else character
+        for character in text[:MAX_ECHO_CHARS]
+    )
+    return shown + ("…" if len(text) > MAX_ECHO_CHARS else "")
+
+
 def _request_id(data: object) -> str:
+    """El ``request_id`` de una solicitud aún sin validar, si se puede mostrar tal cual."""
     if isinstance(data, Mapping):
         value: object = cast("Mapping[object, object]", data).get("request_id")
-        if isinstance(value, str) and value.strip():
+        if (
+            isinstance(value, str)
+            and value.strip()
+            and len(value) <= MAX_ECHO_CHARS
+            and not _hidden(value)
+        ):
             return value
     return UNKNOWN_REQUEST
 
@@ -163,8 +191,8 @@ def _validation_errors(error: ValidationError) -> list[Error]:
     found = [
         Error(
             code=ErrorCode.INPUT_SCHEMA.value,
-            field=".".join(str(part) for part in item["loc"]) or None,
-            message=str(item["msg"]),
+            field=_visible(".".join(str(part) for part in item["loc"])) or None,
+            message=_visible(str(item["msg"])),
         )
         for item in error.errors(include_url=False, include_input=False)
     ]
