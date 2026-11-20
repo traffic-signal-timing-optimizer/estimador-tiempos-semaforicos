@@ -57,6 +57,7 @@ from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
 from semaforo.caso.json_input import read_json
 from semaforo.caso.network_map import build_network_map
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import ErrorCode
@@ -497,12 +498,16 @@ def _plan(
 
 
 def _training_cost(
-    workspace: Path, spec: ExperimentSpec, alternative: ModelAlternative, case: Case
+    workspace: Path,
+    spec: ExperimentSpec,
+    alternative: ModelAlternative,
+    case: Case,
+    order: AdjustOrder | None,
 ) -> tuple[float, str]:
     """Duración del entrenamiento del paquete, comprobando que el paquete salió de él."""
     folder = resolve(workspace, spec.trainings[alternative])
     record = read_training(folder).record if alternative == "model" else read_xgboost(folder).record
-    bundle = read_bundle(resolve(workspace, spec.bundles[alternative]), case)
+    bundle = read_bundle(resolve(workspace, spec.bundles[alternative]), case, order)
     if bundle.bundle.manifest.training_run_id != record.training_id:
         raise _error(
             ErrorCode.HASH_MISMATCH,
@@ -587,7 +592,8 @@ def prepare_experiment(
     policy = _policy(spec.selection_rule)
     case_path = resolve(workspace, spec.case_file)
     case = read_case(case_path)
-    prepared = prepare(case, read_case_order(case_path))
+    order = read_case_order(case_path)
+    prepared = prepare(case, order)
     dataset = read_dataset(resolve(workspace, spec.dataset_folder)).dataset
     if (dataset.case_id, dataset.case_version) != (case.case_id, case.case_version):
         raise _error(ErrorCode.HASH_MISMATCH, "el conjunto es de otro caso o versión", "dataset")
@@ -657,7 +663,7 @@ def prepare_experiment(
             )
         )
     notes = [DEVELOPMENT_NOTE] if spec.kind == "development" else []
-    model_bundle = read_bundle(resolve(workspace, spec.bundles["model"]), case)
+    model_bundle = read_bundle(resolve(workspace, spec.bundles["model"]), case, order)
     if model_bundle.bundle.manifest.algorithm == "median":
         notes.append(MEDIAN_NOTE)
     if parameters.provisional:
@@ -668,7 +674,7 @@ def prepare_experiment(
     initial: list[StageCost] = []
     train_simulations = _train_label_simulations(workspace, case, dataset)
     for alternative in sorted(spec.bundles):
-        duration, training_id = _training_cost(workspace, spec, alternative, case)
+        duration, training_id = _training_cost(workspace, spec, alternative, case, order)
         initial.append(
             StageCost(
                 alternative=alternative,
