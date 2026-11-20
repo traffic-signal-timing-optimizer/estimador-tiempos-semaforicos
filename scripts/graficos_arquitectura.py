@@ -103,7 +103,7 @@ def package_matrix(source: Path, tests: Path) -> Matrix:
         ("bd", "base de consulta: carga y verificación"),
         ("referencias", "búsqueda y comparadores"),
         ("aprendizaje", "particiones; modelo desde DEV16"),
-        ("estimacion", "consulta al modelo: vacío hasta DEV18"),
+        ("estimacion", "consulta al modelo, sin SUMO"),
         ("evaluacion", "cohorte y métricas"),
         ("datos", "aforos y escenarios"),
         ("simulacion", "SUMO; único que lanza procesos"),
