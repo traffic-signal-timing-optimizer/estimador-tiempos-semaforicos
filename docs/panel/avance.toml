@@ -185,10 +185,10 @@ acta = "docs/actas/2026-11-20-dev18-f5-cierre.md"
 [[fase]]
 id = "DEV20 a DEV21"
 titulo = "Comparar alternativas y prueba de extremo a extremo"
-sirve_para = "El modelo frente al plan actual, Webster y la referencia, con datos sintéticos. DEV20 (comparar alternativas): F0 aprobada por el PO el 2026-11-20 (opción A: un solo cambio de la base); F1 hecha el 2026-11-20 (núcleo de la comparación: semillas separadas, misma demanda, fallos sin reemplazo, censura sin media sesgada, intervalo por familias)."
+sirve_para = "El modelo frente al plan actual, Webster y la referencia, con datos sintéticos. DEV20 (comparar alternativas): F0 aprobada por el PO el 2026-11-20 (opción A: un solo cambio de la base); F1 hecha el 2026-11-20 (núcleo de la comparación: semillas separadas, misma demanda, fallos sin reemplazo, censura sin media sesgada, intervalo por familias); F2 hecha el 2026-11-20 (comando evaluate run y report; ensayo con 1 escenario y 2 semillas en SUMO: repetir da la misma huella, también simulando de nuevo)."
 estado = "en_curso"
 fecha = "2026-11-20"
-acta = "docs/actas/2026-11-20-dev20-f1-nucleo.md"
+acta = "docs/actas/2026-11-20-dev20-f2-comando.md"
 
 [[fase]]
 id = "DEV22 a DEV23"
