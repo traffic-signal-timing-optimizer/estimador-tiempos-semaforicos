@@ -32,6 +32,7 @@ from semaforo.app.evaluate_commands import (
     CostReport,
     StageCost,
     TraceFile,
+    canonical_bytes,
     prepare_experiment,
     read_comparison,
 )
@@ -600,3 +601,17 @@ def test_cli_report_of_a_missing_comparison_fails_with_its_code(tmp_path: Path) 
         ]
     )
     assert code == 2
+
+
+def test_the_same_figures_in_another_order_give_the_same_bytes() -> None:
+    """Hallazgo del ensayo de F2: la corrida recién medida y la leída de la bitácora daban otra
+    huella solo por el orden de las claves (total primero o accesos primero)."""
+    fresh = measured("E1", "p-a", 4001)
+    by_access = Measure(status="complete", value=12.0)
+    first = fresh.model_copy(
+        update={"measures": {"delay": {TOTAL: fresh.measures["delay"][TOTAL], "norte": by_access}}}
+    )
+    second = fresh.model_copy(
+        update={"measures": {"delay": {"norte": by_access, TOTAL: fresh.measures["delay"][TOTAL]}}}
+    )
+    assert canonical_bytes(first) == canonical_bytes(second)

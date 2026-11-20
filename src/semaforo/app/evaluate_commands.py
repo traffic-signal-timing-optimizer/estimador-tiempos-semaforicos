@@ -33,6 +33,7 @@
 Ganar no es un criterio: si el modelo no mejora al plan vigente, se publica igual (F0, sección 5).
 """
 
+import json
 import math
 import shutil
 import statistics
@@ -125,6 +126,7 @@ __all__ = [
     "StageCost",
     "StoredComparison",
     "TraceFile",
+    "canonical_bytes",
     "free_resources",
     "memory_gate",
     "prepare_experiment",
@@ -744,8 +746,14 @@ class ExperimentResult:
     costs: CostReport
 
 
-def _bytes(model: FrozenModel) -> bytes:
-    return (model.model_dump_json(indent=2) + "\n").encode("utf-8")
+def canonical_bytes(model: FrozenModel) -> bytes:
+    """JSON con las claves ordenadas: la huella no depende del orden en que se armó un dict.
+
+    Sin esto, una corrida recién medida (total primero, después los accesos) y la misma corrida
+    leída de la bitácora (claves ordenadas) daban otra huella con las mismas cifras (ensayo F2).
+    """
+    text = json.dumps(model.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True)
+    return (text + "\n").encode("utf-8")
 
 
 def _scopes(runs: Sequence[SeedRun]) -> list[str]:
@@ -970,7 +978,11 @@ def run_experiment(  # noqa: PLR0913  (los opcionales son de solo palabra clave)
         queries=dict(sorted(ready.queries.items())),
     )
     costs = _costs(ready, records, environment)
-    content_bytes, trace_bytes, costs_bytes = _bytes(content), _bytes(trace), _bytes(costs)
+    content_bytes, trace_bytes, costs_bytes = (
+        canonical_bytes(content),
+        canonical_bytes(trace),
+        canonical_bytes(costs),
+    )
     content_id = sha256_bytes(content_bytes)
     moment = clock().astimezone(UTC)
     manifest = ComparisonManifest(
@@ -1003,7 +1015,7 @@ def run_experiment(  # noqa: PLR0913  (los opcionales son de solo palabra clave)
                 CONTENT_FILE: content_bytes,
                 TRACE_FILE: trace_bytes,
                 COSTS_FILE: costs_bytes,
-                MANIFEST_FILE: _bytes(manifest),
+                MANIFEST_FILE: canonical_bytes(manifest),
             },
         )
     except FileExistsError as error:
