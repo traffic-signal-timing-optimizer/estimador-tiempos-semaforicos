@@ -1,4 +1,4 @@
--- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.2.0-candidato).
+-- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.3.0-candidato).
 -- No se edita a mano: se cambia el esquema y se vuelve a generar.
 
 -- Solo agregar (B2): se rechazan la modificación, el borrado y el vaciado.
@@ -201,7 +201,7 @@ CREATE POLICY carga_ve_todo ON evaluacion.diferencias TO semaforo_carga USING (t
 CREATE POLICY lectura_cegada ON evaluacion.diferencias FOR SELECT TO semaforo_lectura USING (EXISTS (SELECT 1 FROM evaluacion.comparaciones AS a WHERE a.comparacion_id = diferencias.comparacion_a_id) AND EXISTS (SELECT 1 FROM evaluacion.comparaciones AS b WHERE b.comparacion_id = diferencias.comparacion_b_id));
 ALTER TABLE evaluacion.indicadores ENABLE ROW LEVEL SECURITY;
 CREATE POLICY carga_ve_todo ON evaluacion.indicadores TO semaforo_carga USING (true) WITH CHECK (true);
-CREATE POLICY lectura_cegada ON evaluacion.indicadores FOR SELECT TO semaforo_lectura USING (EXISTS (SELECT 1 FROM control.hitos AS hito WHERE hito.tipo = 'test_opened' AND hito.experimento_id = indicadores.experimento_id));
+CREATE POLICY lectura_cegada ON evaluacion.indicadores FOR SELECT TO semaforo_lectura USING (EXISTS (SELECT 1 FROM evaluacion.experimentos AS experimento WHERE experimento.experimento_id = indicadores.experimento_id AND experimento.tipo = 'development') OR EXISTS (SELECT 1 FROM control.hitos AS hito WHERE hito.tipo = 'test_opened' AND hito.experimento_id = indicadores.experimento_id));
 
 -- Permisos (roles del diseño). El dueño de todo es semaforo_admin.
 GRANT USAGE ON SCHEMA control, caso, experimento, simulacion, aprendizaje, evaluacion TO semaforo_carga;

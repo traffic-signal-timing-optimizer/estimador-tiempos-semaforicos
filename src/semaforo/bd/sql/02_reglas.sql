@@ -264,11 +264,36 @@ BEGIN
         RAISE EXCEPTION 'la semilla % de la corrida % no es de la etapa % del protocolo %',
             NEW.semilla_sumo, NEW.run_id, NEW.etapa, NEW.protocolo_id USING ERRCODE = 'SM004';
     END IF;
+    -- DEV20 F4: la validación del modelo (DEV16) y la comparación de desarrollo nunca usan la
+    -- prueba. La validación usa semillas de finalistas; la comparación, semillas propias, que no
+    -- son de ninguna etapa del protocolo (QA18).
+    IF NEW.etapa IN ('model_validation', 'development_comparison') AND EXISTS (
+        SELECT 1 FROM experimento.asignaciones
+        WHERE escenario_id = NEW.escenario_id AND asignacion = 'test'
+    ) THEN
+        RAISE EXCEPTION 'la corrida % es de desarrollo y su escenario % está asignado a prueba',
+            NEW.run_id, NEW.escenario_id USING ERRCODE = 'SM004';
+    END IF;
+    IF NEW.etapa = 'model_validation' AND NOT EXISTS (
+        SELECT 1 FROM experimento.protocolo_semillas
+        WHERE protocolo_id = NEW.protocolo_id AND etapa = 'finalists'
+          AND semilla = NEW.semilla_sumo
+    ) THEN
+        RAISE EXCEPTION 'la semilla % de la corrida % no es de finalistas del protocolo %',
+            NEW.semilla_sumo, NEW.run_id, NEW.protocolo_id USING ERRCODE = 'SM004';
+    END IF;
+    IF NEW.etapa = 'development_comparison' AND EXISTS (
+        SELECT 1 FROM experimento.protocolo_semillas
+        WHERE protocolo_id = NEW.protocolo_id AND semilla = NEW.semilla_sumo
+    ) THEN
+        RAISE EXCEPTION 'la semilla % de la corrida % ya es de una etapa del protocolo %',
+            NEW.semilla_sumo, NEW.run_id, NEW.protocolo_id USING ERRCODE = 'SM004';
+    END IF;
     RETURN NEW;
 END
 $$;
 COMMENT ON FUNCTION simulacion.validar_corrida() IS
-    'La etapa final solo en escenarios asignados a test; la semilla debe pertenecer a la etapa del protocolo.';
+    'La etapa final solo en escenarios asignados a test y con semillas de esa etapa; la validación del modelo y la comparación de desarrollo nunca en escenarios de test; la validación con semillas de finalistas y la comparación con semillas que no son de ninguna etapa.';
 CREATE TRIGGER validar_corrida BEFORE INSERT ON simulacion.corridas
     FOR EACH ROW EXECUTE FUNCTION simulacion.validar_corrida();
 
@@ -479,15 +504,16 @@ CREATE VIEW vistas.indicadores_finales WITH (security_invoker = true) AS
         i.indicador_id, i.experimento_id, x.protocolo_id, x.particion_id, x.modelo_id,
         i.indicador, i.metrica, i.alternativa_a, i.alternativa_b, i.alcance, i.valor, i.unidad,
         i.numerador, i.denominador, i.faltantes, i.ic_nivel, i.ic_inferior, i.ic_superior,
-        i.remuestreos, i.semilla_remuestreo, i.agregacion, i.version_calculo
+        i.remuestreos, i.semilla_remuestreo, i.agregacion, i.version_calculo,
+        x.tipo, x.codigo
     FROM evaluacion.indicadores AS i
     JOIN evaluacion.experimentos AS x ON x.experimento_id = i.experimento_id
-    WHERE EXISTS (
+    WHERE x.tipo = 'development' OR EXISTS (
         SELECT 1 FROM control.hitos AS h
         WHERE h.tipo = 'test_opened' AND h.experimento_id = i.experimento_id
     );
 COMMENT ON VIEW vistas.indicadores_finales IS
-    'Indicadores I4 a I7 del experimento final con sus intervalos. Vacía hasta la apertura.';
+    'Indicadores I11 a I15 de cada experimento con sus intervalos. Los de desarrollo se ven siempre; los del experimento final, solo después de su apertura.';
 
 -- ---------------------------------------------------------------------------------------------
 -- Vistas de entradas y de procedencia para el panel (DEV31 F5). El panel las lee con permisos del

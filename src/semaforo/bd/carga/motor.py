@@ -47,6 +47,7 @@ from semaforo.bd.carga.caso import (
 from semaforo.bd.carga.consultas import query_unit
 from semaforo.bd.carga.corridas import PROGRAMS, SearchRun, run_unit
 from semaforo.bd.carga.decisiones import Decision, DecisionIndex, apply_decision, decision_unit
+from semaforo.bd.carga.evaluacion import comparison_runs, comparison_unit, selection_runs
 from semaforo.bd.carga.fuentes import Source, Sources, children, discover, relative
 from semaforo.bd.carga.hitos import milestone_unit
 from semaforo.bd.carga.insercion import Catalog, KeyConflict, write_rows
@@ -159,6 +160,7 @@ FAST_SKIP = frozenset(
         "selection",
         "bundle",
         "query",
+        "comparison",
         "milestone",
         "decision",
     }
@@ -733,6 +735,41 @@ def _traces(run: _Run) -> tuple[list[Trace], dict[str, SearchRun]]:
     return traces, runs
 
 
+def _owners(run: _Run, runs: dict[str, SearchRun]) -> None:
+    """Agrega a ``runs`` las corridas de la validación de DEV16 y de las comparaciones (DEV20).
+
+    Una corrida que una búsqueda ya describe se queda con esa descripción; si la validación o la
+    comparación la describen distinto, se informa y no se toma (como entre dos búsquedas).
+    """
+    readers = (("selection", selection_runs), ("comparison", comparison_runs))
+    for kind, read in readers:
+        for source in run.sources.of(kind):
+            try:
+                found = read(run.workspace, source.folder)
+            except (DomainError, CargaError) as error:
+                run.tally.note(f"{source.folder}: no se pudo leer ({error.message})")
+                continue
+            conflicting = conflicting_runs(found, runs)
+            if conflicting:
+                run.tally.note(
+                    f"{source.folder}: la corrida {conflicting[0]}… ya la describe otra fuente con "
+                    "otra etapa, semilla, protocolo o plan"
+                )
+                continue
+            for run_id, entry in found.items():
+                runs.setdefault(run_id, entry)
+
+
+def _comparisons(run: _Run) -> None:
+    for source in run.sources.of("comparison"):
+        run.unit(
+            "comparison",
+            source.key,
+            source.main,
+            lambda f=source.folder: comparison_unit(run.workspace, f, run.cases),
+        )
+
+
 def _runs(run: _Run, searches: dict[str, SearchRun]) -> None:
     programs = _Programs(run.workspace)
     for source in run.sources.of("run"):
@@ -887,12 +924,15 @@ def _steps(run: _Run) -> None:
         _hand_scenarios(run)
     traces, searches = _traces(run) if run.wanted("run") or run.wanted("search") else ([], {})
     if run.wanted("run"):
+        _owners(run, searches)
         _runs(run, searches)
     if run.wanted("search"):
         _searches(run, traces)
     if run.wanted("comparators"):
         _comparators(run)
     _learning(run)
+    if run.wanted("comparison"):
+        _comparisons(run)
     if run.wanted("milestone"):
         _milestones(run)
     if run.wanted("decision"):

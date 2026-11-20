@@ -242,8 +242,13 @@ def blinding_expression(  # noqa: PLR0911, PLR0912 (cada tipo de cegado tiene su
             f"OR control.prueba_abierta({table.nombre}.{partition})"
         )
     if kind == "apertura_experimento":
+        # Una comparación de desarrollo (DEV20) no usa la prueba: se ve siempre. La final, solo
+        # después de su hito de apertura.
         return (
-            "EXISTS (SELECT 1 FROM control.hitos AS hito "  # noqa: S608
+            "EXISTS (SELECT 1 FROM evaluacion.experimentos AS experimento "  # noqa: S608
+            f"WHERE experimento.experimento_id = {table.nombre}.{arg} "
+            "AND experimento.tipo = 'development') "
+            "OR EXISTS (SELECT 1 FROM control.hitos AS hito "
             f"WHERE hito.tipo = 'test_opened' AND hito.experimento_id = {table.nombre}.{arg})"
         )
     raise ValueError(f"{table.full}: cegado desconocido {table.cegado}")

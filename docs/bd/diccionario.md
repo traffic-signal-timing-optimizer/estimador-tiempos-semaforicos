@@ -2,11 +2,11 @@ Escrito para: el Product Owner (revisión del diseño), el asesor y el jurado (q
 
 # Diccionario de datos de la base «semaforo»
 
-Versión 1.2.0-candidato del 2026-11-08. Motor: PostgreSQL 17.9. Estado: aprobado por el PO en F5 (las tres huellas): vistas nuevas del panel; las tablas no cambian desde D11.
+Versión 1.3.0-candidato del 2026-11-20. Motor: PostgreSQL 17.9. Estado: candidato de DEV20 F4 (opción A): comparaciones de desarrollo, indicadores I10 a I15, etapas de validación del modelo y de comparación, alternativa xgboost; espera la aprobación de las tres huellas.
 
 **Archivo generado** por `scripts/bd_esquema.py` desde `docs/bd/esquema.toml`. No se edita a mano: se cambia el esquema y se vuelve a generar.
 
-**57 tablas aprobadas en F0 y C2** y **0 propuestas** de F1, con **880 columnas** en total y **117 relaciones** entre tablas. Cada tabla lleva además `carga_id` y `artefacto_id`, que la unen con la carga que la escribió y con su archivo original.
+**57 tablas aprobadas en F0 y C2** y **0 propuestas** de F1, con **898 columnas** en total y **119 relaciones** entre tablas. Cada tabla lleva además `carga_id` y `artefacto_id`, que la unen con la carga que la escribió y con su archivo original.
 
 ## Resumen por esquema
 
@@ -17,7 +17,7 @@ Versión 1.2.0-candidato del 2026-11-08. Motor: PostgreSQL 17.9. Estado: aprobad
 | `experimento` | Familias y escenarios de demanda, su reparto en particiones y los protocolos de medición. | 7 | 0 | 85 |
 | `simulacion` | Lo que produce SUMO: planes, corridas, resultados, vehículos, eventos, colas, búsquedas, etiquetas y comparadores. | 14 | 0 | 342 |
 | `aprendizaje` | Conjuntos de entrenamiento, entrenamientos, métricas, modelos, selección y consultas al modelo. | 11 | 0 | 129 |
-| `evaluacion` | Evaluación final: experimentos, comparaciones, diferencias emparejadas, indicadores y costos. | 5 | 0 | 75 |
+| `evaluacion` | Evaluación: comparaciones de desarrollo (DEV20) y la prueba final (DEV26); experimentos, comparaciones, diferencias emparejadas, indicadores y costos. | 5 | 0 | 93 |
 
 ## Cómo leer este diccionario
 
@@ -82,7 +82,7 @@ La zona (desarrollo o prueba) no se guarda en cada fila: se deduce de la partici
 | `vistas.etiquetas_entrenamiento` | Etiquetas con referencia y la asignación de su escenario (solo train y validation). | `simulacion.etiquetas`, `experimento.asignaciones` |
 | `vistas.metricas_modelos` | Métricas de cada entrenamiento por partición, en columnas, para comparar la mediana con XGBoost. | `aprendizaje.metricas_modelo`, `aprendizaje.entrenamientos` |
 | `vistas.consultas_resumen` | Consultas con su estado, sus tiempos y sus reglas incumplidas. | `aprendizaje.consultas`, `aprendizaje.consulta_reglas` |
-| `vistas.indicadores_finales` | Indicadores I4 a I7 del experimento final con sus intervalos. Vacía hasta la apertura. | `evaluacion.indicadores`, `evaluacion.experimentos` |
+| `vistas.indicadores_finales` | Indicadores I11 a I15 de cada experimento con sus intervalos. Los de desarrollo se ven siempre; los del experimento final, solo después de su apertura. | `evaluacion.indicadores`, `evaluacion.experimentos` |
 | `vistas.estado_base` | Versión del esquema, última carga completa con su huella, conflictos pendientes y archivos de alcance desconocido. Solo conteos globales: no dice cuántos archivos o filas tiene la prueba. | `control.cargas`, `control.conflictos`, `control.artefactos` |
 | `vistas.caso_resumen` | El caso: identidad, origen, límites del ciclo, clases de vehículo y su archivo con huella. | `caso.casos`, `caso.tipos_vehiculo`, `control.artefactos` |
 | `vistas.caso_movimientos` | Los movimientos del caso: de qué acceso salen, por qué carriles y qué flujo admiten. | `caso.movimientos` |
@@ -430,9 +430,10 @@ erDiagram
   consultas ||--o{ consulta_reglas : "request_id"
   casos ||--o{ experimentos : "caso_id, caso_version"
   protocolos ||--o{ experimentos : "protocolo_id"
-  particiones ||--o{ experimentos : "particion_id"
-  modelos ||--o{ experimentos : "modelo_id"
-  seleccion ||--o{ experimentos : "seleccion_id"
+  particiones |o--o{ experimentos : "particion_id"
+  modelos |o--o{ experimentos : "modelo_id"
+  seleccion |o--o{ experimentos : "seleccion_id"
+  entornos ||--o{ experimentos : "entorno_id"
   experimentos ||--o{ comparaciones : "experimento_id"
   escenarios ||--o{ comparaciones : "escenario_id"
   corridas |o--o{ comparaciones : "run_id"
@@ -445,6 +446,7 @@ erDiagram
   comparaciones ||--o{ diferencias : "comparacion_b_id"
   experimentos ||--o{ indicadores : "experimento_id"
   entornos ||--o{ costos : "entorno_id"
+  experimentos |o--o{ costos : "experimento_id"
 ```
 
 ## Esquema `control`
@@ -2188,7 +2190,7 @@ erDiagram
 | 4 | `caso_id` | text | no |  | FK → `caso.casos` | Caso. | manifest.json: case_id |  |
 | 5 | `caso_version` | text | no |  | FK → `caso.casos` | Versión del caso. | manifest.json: case_version |  |
 | 6 | `escenario_id` | text | no |  | FK → `experimento.escenarios` | Escenario simulado. | manifest.json: scenario_id |  |
-| 7 | `etapa` | text | no |  |  | search, finalists, final o diagnostic (corrida fuera de una búsqueda o evaluación). | traza.json (etapa de la semilla); diagnostic si ninguna búsqueda la usa | `etapa IN ('search','finalists','final','diagnostic')` |
+| 7 | `etapa` | text | no |  |  | search (búsqueda), finalists (finalistas), final (prueba final), model_validation (validación del modelo, DEV16), development_comparison (comparación de desarrollo, DEV20) o diagnostic (corrida que nada de lo publicado usa). | traza.json (etapa de la semilla); seleccion.json (validación); corridas.json de la comparación; diagnostic si nada la usa | `etapa IN ('search','finalists','final','model_validation','development_comparison','diagnostic')` |
 | 8 | `semilla_sumo` | integer | sí |  |  | Semilla de SUMO. | manifest.json: seed |  |
 | 9 | `semilla_demanda` | integer | sí |  |  | Semilla de la demanda materializada. | inputs/manifiesto.json: seeds.demand_seed |  |
 | 10 | `protocolo_id` | text | sí |  | FK opc. → `experimento.protocolos` | Protocolo; vacío si el manifiesto no lo dice y ninguna búsqueda lo usa. | manifest.json: protocol_id o traza.json: identity.protocol_id |  |
@@ -2233,8 +2235,8 @@ erDiagram
 - Índice: `plan_id`.
 - Índice: `protocolo_id, etapa`.
 - Regla «exito_con_codigo_cero»: Una corrida exitosa terminó con código 0. `CHECK (estado <> 'succeeded' OR codigo_salida = 0)`
-- Regla «etapa_con_plan_y_protocolo»: Una corrida de búsqueda, finalistas o final tiene plan y protocolo. `CHECK (etapa = 'diagnostic' OR (plan_id IS NOT NULL AND protocolo_id IS NOT NULL))`
-- Regla «final_solo_en_prueba»: Disparador simulacion.validar_corrida(): la etapa final solo en escenarios asignados a test, y la semilla pertenece a esa etapa del protocolo.
+- Regla «etapa_con_plan_y_protocolo»: Una corrida de búsqueda, finalistas, final, validación o comparación tiene plan y protocolo. `CHECK (etapa = 'diagnostic' OR (plan_id IS NOT NULL AND protocolo_id IS NOT NULL))`
+- Regla «final_solo_en_prueba»: Disparador simulacion.validar_corrida(): la etapa final solo en escenarios asignados a test y la semilla pertenece a esa etapa del protocolo; la validación del modelo usa semillas de finalistas y nunca escenarios de test; la comparación de desarrollo nunca usa escenarios de test ni semillas de ninguna etapa del protocolo (QA18).
 
 #### `simulacion.resultados_corrida`
 
@@ -3207,7 +3209,7 @@ erDiagram
 
 ## Esquema `evaluacion`
 
-Evaluación final: experimentos, comparaciones, diferencias emparejadas, indicadores y costos.
+Evaluación: comparaciones de desarrollo (DEV20) y la prueba final (DEV26); experimentos, comparaciones, diferencias emparejadas, indicadores y costos.
 
 ### Diagrama con todas las columnas
 
@@ -3215,6 +3217,10 @@ Evaluación final: experimentos, comparaciones, diferencias emparejadas, indicad
 erDiagram
   experimentos {
     text experimento_id PK
+    text codigo
+    text tipo
+    text descripcion
+    text carpeta
     text caso_id FK
     text caso_version FK
     text protocolo_id FK
@@ -3222,8 +3228,15 @@ erDiagram
     text modelo_id FK
     text seleccion_id FK
     jsonb alternativas
+    jsonb semillas
+    text regla_seleccion
+    text origen_evidencia
+    jsonb notas
     timestamptz creado_en
     huella huella_experimento
+    huella huella_resultado
+    text version_sumo
+    huella entorno_id FK
     text carga_id
     text artefacto_id
   }
@@ -3231,8 +3244,10 @@ erDiagram
     text comparacion_id PK
     text experimento_id FK, UK
     text escenario_id FK, UK
+    text familia_id
     text alternativa UK
     integer semilla UK
+    text estado_corrida
     boolean aplicable
     text motivo_no_aplicable
     text run_id FK
@@ -3240,6 +3255,7 @@ erDiagram
     text request_id FK
     text etiqueta_id FK
     text comparador_id FK
+    text origen_plan
     huella rutas_sha256
     huella red_sha256
     text carga_id
@@ -3289,6 +3305,10 @@ erDiagram
     text costo_id PK
     text proceso_tipo
     text proceso_id
+    text experimento_id FK
+    text alternativa
+    boolean estimado
+    text nota
     text etapa
     double_precision duracion_s
     integer simulaciones
@@ -3300,9 +3320,10 @@ erDiagram
   }
   casos ||--o{ experimentos : "caso_id, caso_version"
   protocolos ||--o{ experimentos : "protocolo_id"
-  particiones ||--o{ experimentos : "particion_id"
-  modelos ||--o{ experimentos : "modelo_id"
-  seleccion ||--o{ experimentos : "seleccion_id"
+  particiones |o--o{ experimentos : "particion_id"
+  modelos |o--o{ experimentos : "modelo_id"
+  seleccion |o--o{ experimentos : "seleccion_id"
+  entornos ||--o{ experimentos : "entorno_id"
   experimentos ||--o{ comparaciones : "experimento_id"
   escenarios ||--o{ comparaciones : "escenario_id"
   corridas |o--o{ comparaciones : "run_id"
@@ -3315,46 +3336,60 @@ erDiagram
   comparaciones ||--o{ diferencias : "comparacion_b_id"
   experimentos ||--o{ indicadores : "experimento_id"
   entornos ||--o{ costos : "entorno_id"
+  experimentos |o--o{ costos : "experimento_id"
 ```
 
 ### Tablas
 
 #### `evaluacion.experimentos`
 
-- **Qué guarda:** Experimento de evaluación: protocolo, partición y modelo congelados. Su apertura es un hito.
-- **Grano:** Una fila por experimento
-- **Origen:** Pendiente DEV20 y DEV26 (manifiesto de evaluación).
-- **Estado de la fuente:** pendiente DEV20
-- **Filas estimadas en DEV16:** 0 a 1
+- **Qué guarda:** Una comparación de alternativas publicada: de desarrollo (DEV20, sobre validación) o final (DEV26, sobre la prueba, con protocolo y modelo congelados; su apertura es un hito).
+- **Grano:** Una fila por carpeta publicada en derivados/comparaciones (una repetición con la misma huella de resultado es otra fila)
+- **Origen:** datos/derivados/comparaciones/&lt;caso&gt;/&lt;carpeta&gt;/: manifiesto.json y comparacion.json
+- **Estado de la fuente:** existe desde DEV20 F4
+- **Filas estimadas en DEV16:** unas pocas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
 - **Solo agregar:** Sí: no se modifican ni se borran filas.
 
 | # | Columna | Tipo | Vacío | Unidad | Clave | Descripción | Origen | Regla |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `experimento_id` | text | no |  | PK | Identificador. | manifiesto de evaluación |  |
-| 2 | `caso_id` | text | no |  | FK → `caso.casos` | Caso. | manifiesto de evaluación |  |
-| 3 | `caso_version` | text | no |  | FK → `caso.casos` | Versión del caso. | manifiesto de evaluación |  |
-| 4 | `protocolo_id` | text | no |  | FK → `experimento.protocolos` | Protocolo congelado. | manifiesto de evaluación |  |
-| 5 | `particion_id` | text | no |  | FK → `experimento.particiones`; única | Partición cuya prueba se usa. | manifiesto de evaluación |  |
-| 6 | `modelo_id` | text | no |  | FK → `aprendizaje.modelos` | Modelo congelado. | manifiesto de evaluación |  |
-| 7 | `seleccion_id` | text | no |  | FK → `aprendizaje.seleccion` | Selección fijada al congelar ese modelo. | manifiesto de evaluación |  |
-| 8 | `alternativas` | jsonb | no |  |  | Alternativas comparadas: modelo, mediana, vigente, Webster y búsqueda. | manifiesto de evaluación |  |
-| 9 | `creado_en` | timestamptz | no |  |  | Cuándo se preparó. | manifiesto de evaluación |  |
-| 10 | `huella_experimento` | huella | no |  |  | Huella de lo congelado. | manifiesto de evaluación |  |
-| 11 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
-| 12 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
+| 1 | `experimento_id` | text | no |  | PK | Identificador: el código del experimento y la carpeta publicada. | manifiesto.json: experiment_id y nombre de la carpeta |  |
+| 2 | `codigo` | text | no |  |  | Código del archivo del experimento, por ejemplo DEV20-DESARROLLO-01. | manifiesto.json: experiment_id |  |
+| 3 | `tipo` | text | no |  |  | development (comparación de desarrollo) o final (prueba final). | manifiesto.json: kind | `tipo IN ('development','final')` |
+| 4 | `descripcion` | text | no |  |  | Para qué es. | comparacion.json: description |  |
+| 5 | `carpeta` | text | no |  |  | Carpeta publicada, relativa a datos/. | cargador |  |
+| 6 | `caso_id` | text | no |  | FK → `caso.casos` | Caso. | manifiesto.json: case_id |  |
+| 7 | `caso_version` | text | no |  | FK → `caso.casos` | Versión del caso. | manifiesto.json: case_version |  |
+| 8 | `protocolo_id` | text | no |  | FK → `experimento.protocolos` | Protocolo con que se midió. | comparacion.json: protocol_id |  |
+| 9 | `particion_id` | text | sí |  | FK opc. → `experimento.particiones`; única | Partición cuya prueba se usa; vacía en una comparación de desarrollo. | manifiesto de evaluación final (DEV26) |  |
+| 10 | `modelo_id` | text | sí |  | FK opc. → `aprendizaje.modelos` | Paquete del estimador; vacío si la comparación no lo dice. | manifiesto.json de la consulta del estimador (bundle_id) |  |
+| 11 | `seleccion_id` | text | sí |  | FK opc. → `aprendizaje.seleccion` | Selección fijada al congelar el modelo; vacía en una comparación de desarrollo. | manifiesto de evaluación final (DEV26) |  |
+| 12 | `alternativas` | jsonb | no |  |  | Alternativas comparadas: model, xgboost, current_plan, webster y search. | comparacion.json: plans[].alternative |  |
+| 13 | `semillas` | jsonb | no |  |  | Semillas de la comparación, distintas de todas las del protocolo. | comparacion.json: seeds |  |
+| 14 | `regla_seleccion` | text | no |  |  | Regla que clasifica los incidentes de cada semilla. | comparacion.json: selection_rule |  |
+| 15 | `origen_evidencia` | text | no |  |  | synthetic o field. | comparacion.json: evidence_origin | `origen_evidencia IN ('synthetic','field')` |
+| 16 | `notas` | jsonb | no |  |  | Notas para leer el resultado. | comparacion.json: notes |  |
+| 17 | `creado_en` | timestamptz | no |  |  | Cuándo se publicó. | manifiesto.json: created_at |  |
+| 18 | `huella_experimento` | huella | no |  |  | Huella del archivo del experimento. | comparacion.json: experiment_sha256 |  |
+| 19 | `huella_resultado` | huella | no |  |  | Huella del resultado: la misma en cada repetición del mismo experimento. | manifiesto.json: content_id |  |
+| 20 | `version_sumo` | text | no |  |  | Versión de SUMO. | manifiesto.json: sumo_version |  |
+| 21 | `entorno_id` | huella | no |  | FK → `control.entornos` | Equipo y versiones. | manifiesto.json: environment |  |
+| 22 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
+| 23 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
 
 - Clave primaria: `experimento_id`.
 - Clave única: `particion_id`.
+- Regla «final_completo»: Un experimento final nombra su partición, su modelo y su selección. `CHECK (tipo = 'development' OR (particion_id IS NOT NULL AND modelo_id IS NOT NULL AND seleccion_id IS NOT NULL))`
+- Regla «desarrollo_sin_particion»: Una comparación de desarrollo no ocupa el lugar del experimento final de una partición. `CHECK (tipo = 'final' OR particion_id IS NULL)`
 
 #### `evaluacion.comparaciones`
 
-- **Qué guarda:** Una alternativa aplicada a un escenario de prueba con una semilla final, con las huellas que prueban que todas usaron la misma demanda.
+- **Qué guarda:** Una alternativa aplicada a un escenario con una semilla de la comparación, con las huellas que prueban que todas usaron la misma demanda.
 - **Grano:** Una fila por experimento, escenario, alternativa y semilla
-- **Origen:** Pendiente DEV20 y DEV26.
-- **Estado de la fuente:** pendiente DEV20
-- **Filas estimadas en DEV16:** 0
+- **Origen:** comparacion.json: rows (y corridas.json para la corrida)
+- **Estado de la fuente:** existe desde DEV20 F4
+- **Filas estimadas en DEV16:** cientos por experimento
 - **Cegado de la prueba:** Sí. Se ocultan las filas cuyo escenario (`escenario_id`) es de una prueba no abierta.
 - **Visible porque:** No aplica.
 - **Solo agregar:** Sí: no se modifican ni se borran filas.
@@ -3363,20 +3398,23 @@ erDiagram
 |---|---|---|---|---|---|---|---|---|
 | 1 | `comparacion_id` | text | no |  | PK | Identificador. | artefacto de comparación |  |
 | 2 | `experimento_id` | text | no |  | FK → `evaluacion.experimentos`; única | Experimento. | artefacto de comparación |  |
-| 3 | `escenario_id` | text | no |  | FK → `experimento.escenarios`; única | Escenario de prueba. | artefacto de comparación |  |
-| 4 | `alternativa` | text | no |  | única | model, median, current_plan, webster o search. | artefacto de comparación | `alternativa IN ('model','median','current_plan','webster','search')` |
-| 5 | `semilla` | integer | no |  | única | Semilla final. | artefacto de comparación |  |
-| 6 | `aplicable` | boolean | no |  |  | Si la alternativa se pudo calcular. | artefacto de comparación |  |
-| 7 | `motivo_no_aplicable` | text | sí |  |  | Por qué no; vacío si aplica. | artefacto de comparación |  |
-| 8 | `run_id` | text | sí |  | FK opc. → `simulacion.corridas` | Corrida que la mide; vacía si no aplica. | artefacto de comparación |  |
-| 9 | `plan_id` | huella | sí |  | FK opc. → `simulacion.planes` | Plan aplicado. | artefacto de comparación |  |
-| 10 | `request_id` | text | sí |  | FK opc. → `aprendizaje.consultas` | Consulta que dio el plan (modelo y mediana). | artefacto de comparación |  |
-| 11 | `etiqueta_id` | text | sí |  | FK opc. → `simulacion.etiquetas` | Etiqueta que dio el plan (búsqueda). | artefacto de comparación |  |
-| 12 | `comparador_id` | text | sí |  | FK opc. → `simulacion.comparadores` | Comparadores que dieron el plan (vigente y Webster). | artefacto de comparación |  |
-| 13 | `rutas_sha256` | huella | sí |  |  | Huella de la demanda materializada; igual en todas las alternativas del mismo escenario y semilla. | inputs/manifiesto.json de la corrida |  |
-| 14 | `red_sha256` | huella | sí |  |  | Huella de la red. | inputs/manifiesto.json de la corrida |  |
-| 15 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
-| 16 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
+| 3 | `escenario_id` | text | no |  | FK → `experimento.escenarios`; única | Escenario: de validación o demostración (desarrollo) o de prueba (final). | comparacion.json: rows[].scenario_id |  |
+| 4 | `familia_id` | text | no |  |  | Familia del escenario: la unidad del remuestreo. | comparacion.json: rows[].family_id |  |
+| 5 | `alternativa` | text | no |  | única | model (estimador), median, xgboost (exploratorio), current_plan, webster o search. | comparacion.json: rows[].alternative | `alternativa IN ('model','median','xgboost','current_plan','webster','search')` |
+| 6 | `semilla` | integer | no |  | única | Semilla de la comparación (final en DEV26). | comparacion.json: rows[].seed |  |
+| 7 | `estado_corrida` | text | sí |  |  | succeeded, el estado de una corrida fallida o missing; vacío si no aplica. | comparacion.json: rows[].run_status |  |
+| 8 | `aplicable` | boolean | no |  |  | Si la alternativa se pudo calcular. | comparacion.json: rows[].applicable |  |
+| 9 | `motivo_no_aplicable` | text | sí |  |  | Por qué no; vacío si aplica. | comparacion.json: rows[].reason |  |
+| 10 | `run_id` | text | sí |  | FK opc. → `simulacion.corridas` | Corrida que la mide; vacía si no aplica o falta. | corridas.json: runs[].run_id |  |
+| 11 | `plan_id` | huella | sí |  | FK opc. → `simulacion.planes` | Plan aplicado. | comparacion.json: plans[].plan_s |  |
+| 12 | `request_id` | text | sí |  | FK opc. → `aprendizaje.consultas` | Consulta que dio el plan (estimador y XGBoost). | comparacion.json: rows[].source_id |  |
+| 13 | `etiqueta_id` | text | sí |  | FK opc. → `simulacion.etiquetas` | Etiqueta que dio el plan (búsqueda). | comparacion.json: rows[].source_id |  |
+| 14 | `comparador_id` | text | sí |  | FK opc. → `simulacion.comparadores` | Comparadores publicados que dieron el plan; vacío si se calcularon al comparar. | comparacion.json: rows[].source_id |  |
+| 15 | `origen_plan` | text | sí |  |  | De dónde salió el plan, en texto (programa vigente, parámetros de Webster). | comparacion.json: rows[].source_id |  |
+| 16 | `rutas_sha256` | huella | sí |  |  | Huella de la demanda materializada; igual en todas las alternativas del mismo escenario y semilla. | comparacion.json: rows[].routes_sha256 (inputs/manifiesto.json: files) |  |
+| 17 | `red_sha256` | huella | sí |  |  | Huella de la red. | comparacion.json: rows[].network_sha256 |  |
+| 18 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
+| 19 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
 
 - Clave primaria: `comparacion_id`.
 - Clave única: `experimento_id, escenario_id, alternativa, semilla`.
@@ -3385,11 +3423,11 @@ erDiagram
 
 #### `evaluacion.diferencias`
 
-- **Qué guarda:** Diferencia emparejada entre dos alternativas en un escenario y una semilla (I6).
+- **Qué guarda:** Diferencia emparejada entre dos alternativas en un escenario y una semilla (I11, I12 e I15), en el total.
 - **Grano:** Una fila por par de comparaciones, métrica y alcance
-- **Origen:** Pendiente DEV20 y DEV26 (compare_cohorts de DEV19).
-- **Estado de la fuente:** pendiente DEV20
-- **Filas estimadas en DEV16:** 0
+- **Origen:** comparacion.json: differences (evaluacion.compare.paired_differences)
+- **Estado de la fuente:** existe desde DEV20 F4
+- **Filas estimadas en DEV16:** miles por experimento
 - **Cegado de la prueba:** Sí. Solo cuando las dos comparaciones son visibles.
 - **Visible porque:** No aplica.
 - **Solo agregar:** Sí: no se modifican ni se borran filas.
@@ -3417,11 +3455,11 @@ erDiagram
 
 #### `evaluacion.indicadores`
 
-- **Qué guarda:** Indicadores finales I4 a I7: valor, numerador, denominador, faltantes e intervalo de confianza.
+- **Qué guarda:** Indicadores I11 a I15 de la tesis (TB2): valor, numerador, denominador, faltantes e intervalo de confianza. I11 demora, I12 cercanía a la búsqueda, I13 error de los verdes, I14 costo, I15 colas y detenciones.
 - **Grano:** Una fila por experimento, indicador, métrica, alternativas y alcance
-- **Origen:** Pendiente DEV20 y DEV26.
-- **Estado de la fuente:** pendiente DEV20
-- **Filas estimadas en DEV16:** 0
+- **Origen:** comparacion.json: summaries (I11, I12, I15) y plan_error (I13)
+- **Estado de la fuente:** existe desde DEV20 F4
+- **Filas estimadas en DEV16:** cientos por experimento
 - **Cegado de la prueba:** Sí. Se oculta hasta abrir la prueba del experimento (`experimento_id`).
 - **Visible porque:** No aplica.
 - **Solo agregar:** Sí: no se modifican ni se borran filas.
@@ -3430,7 +3468,7 @@ erDiagram
 |---|---|---|---|---|---|---|---|---|
 | 1 | `indicador_id` | text | no |  | PK | Identificador. | artefacto de evaluación |  |
 | 2 | `experimento_id` | text | no |  | FK → `evaluacion.experimentos` | Experimento. | artefacto de evaluación |  |
-| 3 | `indicador` | text | no |  |  | I4, I5, I6 o I7. | artefacto de evaluación | `indicador IN ('I4','I5','I6','I7')` |
+| 3 | `indicador` | text | no |  |  | I10 a I15 (numeración de la tesis TB2). | cargador: I11 demora, I12 demora frente a la búsqueda, I13 error de los verdes, I15 cola y detenciones | `indicador IN ('I10','I11','I12','I13','I14','I15')` |
 | 4 | `metrica` | text | no |  |  | Métrica concreta, por ejemplo diferencia de demora. | artefacto de evaluación |  |
 | 5 | `alternativa_a` | text | no |  |  | Alternativa evaluada. | artefacto de evaluación |  |
 | 6 | `alternativa_b` | text | sí |  |  | Referencia comparada; vacía si no es una diferencia. | artefacto de evaluación |  |
@@ -3455,10 +3493,10 @@ erDiagram
 
 #### `evaluacion.costos`
 
-- **Qué guarda:** Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I7).
-- **Grano:** Una fila por proceso medido
-- **Origen:** Pendiente DEV20 y DEV26. Las corridas, búsquedas y entrenamientos ya guardan su duración.
-- **Estado de la fuente:** pendiente DEV20
+- **Qué guarda:** Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I14).
+- **Grano:** Una fila por experimento, alternativa y proceso medido
+- **Origen:** costos.json de la comparación. Las corridas, búsquedas y entrenamientos guardan además su duración.
+- **Estado de la fuente:** existe desde DEV20 F4
 - **Filas estimadas en DEV16:** decenas
 - **Cegado de la prueba:** No. El usuario de lectura ve todas las filas.
 - **Visible porque:** No aplica.
@@ -3469,14 +3507,18 @@ erDiagram
 | 1 | `costo_id` | text | no |  | PK | Identificador. | artefacto de evaluación |  |
 | 2 | `proceso_tipo` | text | no |  |  | search, label_generation, training, query_cold, query_warm o evaluation. | artefacto de evaluación | `proceso_tipo IN ('search','label_generation','training','query_cold','query_warm','evaluation')` |
 | 3 | `proceso_id` | text | no |  |  | Identificador del proceso medido; sin clave foránea porque puede venir de varias tablas. | artefacto de evaluación |  |
-| 4 | `etapa` | text | no |  |  | initial (costo inicial), query (por consulta) o evaluation. | artefacto de evaluación | `etapa IN ('initial','query','evaluation')` |
-| 5 | `duracion_s` | double precision | no | s |  | Tiempo total. | artefacto de evaluación | `duracion_s >= 0` |
-| 6 | `simulaciones` | integer | sí |  |  | Corridas incluidas, si aplica. | artefacto de evaluación |  |
-| 7 | `consultas` | integer | sí |  |  | Consultas incluidas, si aplica. | artefacto de evaluación |  |
-| 8 | `entorno_id` | huella | no |  | FK → `control.entornos` | Equipo y versiones. | artefacto de evaluación |  |
-| 9 | `medido_en` | timestamptz | no |  |  | Cuándo se midió. | artefacto de evaluación |  |
-| 10 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
-| 11 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
+| 4 | `experimento_id` | text | sí |  | FK opc. → `evaluacion.experimentos` | Experimento que lo midió. | carpeta de la comparación |  |
+| 5 | `alternativa` | text | sí |  |  | Alternativa a la que corresponde el costo. | costos.json |  |
+| 6 | `estimado` | boolean | no |  |  | Si el tiempo es una estimación (no se registró al hacerlo). | costos.json: estimated |  |
+| 7 | `nota` | text | sí |  |  | Qué incluye. | costos.json: note |  |
+| 8 | `etapa` | text | no |  |  | initial (costo inicial), query (por consulta) o evaluation. | artefacto de evaluación | `etapa IN ('initial','query','evaluation')` |
+| 9 | `duracion_s` | double precision | no | s |  | Tiempo total. | artefacto de evaluación | `duracion_s >= 0` |
+| 10 | `simulaciones` | integer | sí |  |  | Corridas incluidas, si aplica. | artefacto de evaluación |  |
+| 11 | `consultas` | integer | sí |  |  | Consultas incluidas, si aplica. | artefacto de evaluación |  |
+| 12 | `entorno_id` | huella | no |  | FK → `control.entornos` | Equipo y versiones. | artefacto de evaluación |  |
+| 13 | `medido_en` | timestamptz | no |  |  | Cuándo se midió. | artefacto de evaluación |  |
+| 14 | `carga_id` | text | no |  | FK → `control.cargas` | Carga que escribió la fila. (columna común) | cargador |  |
+| 15 | `artefacto_id` | text | no |  | FK → `control.artefactos` | Archivo de datos/ (o acta del repositorio) del que sale la fila. (columna común) | cargador |  |
 
 - Clave primaria: `costo_id`.
 
@@ -3588,9 +3630,10 @@ Además de estas, cada tabla se relaciona con `control.cargas` por `carga_id` y 
 | `aprendizaje.consulta_reglas` | `request_id` | `aprendizaje.consultas` | `request_id` | 1 a N |
 | `evaluacion.experimentos` | `caso_id, caso_version` | `caso.casos` | `caso_id, caso_version` | 1 a N |
 | `evaluacion.experimentos` | `protocolo_id` | `experimento.protocolos` | `protocolo_id` | 1 a N |
-| `evaluacion.experimentos` | `particion_id` | `experimento.particiones` | `particion_id` | 1 a N |
-| `evaluacion.experimentos` | `modelo_id` | `aprendizaje.modelos` | `modelo_id` | 1 a N |
-| `evaluacion.experimentos` | `seleccion_id` | `aprendizaje.seleccion` | `seleccion_id` | 1 a N |
+| `evaluacion.experimentos` | `particion_id` | `experimento.particiones` | `particion_id` | 0..1 a N (opcional) |
+| `evaluacion.experimentos` | `modelo_id` | `aprendizaje.modelos` | `modelo_id` | 0..1 a N (opcional) |
+| `evaluacion.experimentos` | `seleccion_id` | `aprendizaje.seleccion` | `seleccion_id` | 0..1 a N (opcional) |
+| `evaluacion.experimentos` | `entorno_id` | `control.entornos` | `entorno_id` | 1 a N |
 | `evaluacion.comparaciones` | `experimento_id` | `evaluacion.experimentos` | `experimento_id` | 1 a N |
 | `evaluacion.comparaciones` | `escenario_id` | `experimento.escenarios` | `escenario_id` | 1 a N |
 | `evaluacion.comparaciones` | `run_id` | `simulacion.corridas` | `run_id` | 0..1 a N (opcional) |
@@ -3603,3 +3646,4 @@ Además de estas, cada tabla se relaciona con `control.cargas` por `carga_id` y 
 | `evaluacion.diferencias` | `comparacion_b_id` | `evaluacion.comparaciones` | `comparacion_id` | 1 a N |
 | `evaluacion.indicadores` | `experimento_id` | `evaluacion.experimentos` | `experimento_id` | 1 a N |
 | `evaluacion.costos` | `entorno_id` | `control.entornos` | `entorno_id` | 1 a N |
+| `evaluacion.costos` | `experimento_id` | `evaluacion.experimentos` | `experimento_id` | 0..1 a N (opcional) |

@@ -46,7 +46,8 @@ def test_every_relation_of_the_design_is_a_foreign_key(design: Design) -> None:
     text = ddl.tables_sql(design)
     keys = sum(len(t.claves_foraneas) for t in design.tablas)
     # C2 añade dos enlaces de archivo y fija la selección en el hito y el experimento.
-    assert text.count(" FOREIGN KEY (") == keys == 227
+    # DEV20 F4: el experimento y el costo nombran su entorno y su experimento (+2).
+    assert text.count(" FOREIGN KEY (") == keys == 229
 
 
 def test_only_the_partition_link_is_deferred(design: Design) -> None:

@@ -33,7 +33,6 @@
 Ganar no es un criterio: si el modelo no mejora al plan vigente, se publica igual (F0, sección 5).
 """
 
-import json
 import math
 import shutil
 import statistics
@@ -43,8 +42,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
-
-from pydantic import Field
 
 from semaforo.app.doctor_probe import memory_bytes
 from semaforo.app.plan_commands import EstimateResult, estimate_request
@@ -59,7 +56,6 @@ from semaforo.caso.case_validation import read_case
 from semaforo.caso.json_input import read_json
 from semaforo.caso.network_map import build_network_map
 from semaforo.dominio.adjust_order import AdjustOrder
-from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import ErrorCode
 from semaforo.dominio.feasibility import PreparedCase, prepare
@@ -82,6 +78,23 @@ from semaforo.evaluacion.compare import (
     summarize,
 )
 from semaforo.evaluacion.compare_runs import PlannedRun, RunRecord, RunSetup, simulate_plans
+from semaforo.evaluacion.comparison_store import (
+    COMPARISONS,
+    CONTENT_FILE,
+    COSTS_FILE,
+    MANIFEST_FILE,
+    TRACE_FILE,
+    ComparisonContent,
+    ComparisonManifest,
+    CostReport,
+    QueryCost,
+    RunTrace,
+    StageCost,
+    StoredComparison,
+    TraceFile,
+    canonical_bytes,
+    read_comparison,
+)
 from semaforo.evaluacion.errors import EvaluacionError
 from semaforo.evaluacion.experiment import (
     ExperimentScenario,
@@ -110,7 +123,6 @@ from semaforo.trazabilidad.fs import is_plain_folder, publish_files
 from semaforo.trazabilidad.hashing import sha256_bytes
 from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import utc_now
-from semaforo.trazabilidad.verify import read_verified
 
 __all__ = [
     "COMPARISONS",
@@ -135,12 +147,7 @@ __all__ = [
     "run_experiment",
 ]
 
-COMPARISONS = "derivados/comparaciones"
 JOURNALS = "evidencia/comparaciones"
-CONTENT_FILE = "comparacion.json"
-TRACE_FILE = "corridas.json"
-COSTS_FILE = "costos.json"
-MANIFEST_FILE = "manifiesto.json"
 SHORT_HASH = 8
 JOURNAL_FILE = "bitacora.jsonl"
 POLICIES: tuple[IncidentPolicy, ...] = (STRICT_POLICY, RULE_C_POLICY, DEV16_DEVELOPMENT_POLICY)
@@ -159,111 +166,6 @@ def _error(code: ErrorCode, message: str, field: str | None = None) -> Evaluacio
 
 
 # --- los modelos de lo publicado ------------------------------------------------------------------
-
-
-class ComparisonContent(FrozenModel):
-    """``comparacion.json``: el resultado, sin nada que dependa del equipo ni del momento."""
-
-    schema_version: Literal["1.0.0"] = "1.0.0"
-    experiment_id: str
-    kind: Literal["development", "final"]
-    description: str
-    experiment_sha256: str
-    protocol_id: str
-    protocol_sha256: str
-    case_id: str
-    case_version: str
-    evidence_origin: Literal["synthetic", "field"]
-    selection_rule: str
-    seeds: list[int]
-    tolerances: dict[str, float]
-    level: float
-    replicates: int
-    bootstrap_seed: int
-    scenarios: list[ExperimentScenario]
-    notes: list[str]
-    plans: list[AlternativePlan]
-    rows: list[ComparisonRow]
-    runs: list[SeedRun]
-    differences: list[Difference]
-    """Solo las del total; el desglose por acceso va en ``summaries``."""
-    summaries: list[PairedSummary]
-    plan_error: dict[str, dict[str, PlanErrorSummary]]
-    """Por alternativa (modelo, XGBoost): ``before`` y ``after`` de la corrección (I13)."""
-
-
-class RunTrace(FrozenModel):
-    scenario_id: str
-    plan_key: str
-    seed: int
-    run_id: str | None
-    run_status: str
-    inputs_dir: str | None
-
-
-class TraceFile(FrozenModel):
-    """``corridas.json``: de qué corridas, programas y consultas salió cada cifra."""
-
-    schema_version: Literal["1.0.0"] = "1.0.0"
-    journal: str
-    runs: list[RunTrace]
-    queries: dict[str, str]
-
-
-class QueryCost(FrozenModel):
-    alternative: ModelAlternative
-    scenario_id: str
-    request_id: str
-    reused: bool
-    wall_s: float | None
-    service_ms: float | None
-
-
-class StageCost(FrozenModel):
-    """El costo de una alternativa en una etapa. ``estimated`` dice si el tiempo es estimado."""
-
-    alternative: str
-    simulations: int = Field(ge=0)
-    wall_s: float | None
-    estimated: bool
-    note: str
-
-
-class CostReport(FrozenModel):
-    """``costos.json``: costo inicial, por consulta y de evaluación, por separado (I14, QA28)."""
-
-    schema_version: Literal["1.0.0"] = "1.0.0"
-    machine: dict[str, str]
-    initial: list[StageCost]
-    queries: list[QueryCost]
-    query_cold_s: dict[str, float | None]
-    query_warm_median_s: dict[str, float | None]
-    evaluation: list[StageCost]
-    mean_simulation_s: float | None
-
-
-class ComparisonManifest(FrozenModel):
-    schema_version: Literal["1.0.0"] = "1.0.0"
-    created_at: datetime
-    case_id: str
-    case_version: str
-    experiment_id: str
-    kind: Literal["development", "final"]
-    content_id: str
-    protocol_id: str
-    evidence_origin: Literal["synthetic", "field"]
-    sumo_version: str
-    environment: dict[str, str]
-    files: dict[str, str]
-
-
-@dataclass(frozen=True)
-class StoredComparison:
-    folder: Path
-    manifest: ComparisonManifest
-    content: ComparisonContent
-    trace: TraceFile
-    costs: CostReport
 
 
 # --- preparar: comprobar y armar los planes -------------------------------------------------------
@@ -791,16 +693,6 @@ class ExperimentResult:
     costs: CostReport
 
 
-def canonical_bytes(model: FrozenModel) -> bytes:
-    """JSON con las claves ordenadas: la huella no depende del orden en que se armó un dict.
-
-    Sin esto, una corrida recién medida (total primero, después los accesos) y la misma corrida
-    leída de la bitácora (claves ordenadas) daban otra huella con las mismas cifras (ensayo F2).
-    """
-    text = json.dumps(model.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True)
-    return (text + "\n").encode("utf-8")
-
-
 def _scopes(runs: Sequence[SeedRun]) -> list[str]:
     accesses = {
         scope
@@ -1074,31 +966,3 @@ def free_resources(workspace: Path) -> tuple[float, float | None]:
 def memory_gate(min_free_mb: int) -> Callable[[], bool]:
     """Deja lanzar una corrida solo si quedan ``min_free_mb`` MB de memoria libres."""
     return free_memory_gate(min_free_mb * 1024**2, lambda: memory_bytes()[1])
-
-
-def read_comparison(folder: Path) -> StoredComparison:
-    """La comparación de ``folder``, después de verificar la carpeta y las huellas.
-
-    Raises:
-        TrazabilidadError: si falta algo, cambió (HASH_MISMATCH) o tiene enlaces.
-        EvaluacionError: INPUT_SCHEMA si un archivo no cumple su modelo o la huella del
-            contenido no es la del manifiesto.
-    """
-    manifest = read_verified(folder, MANIFEST_FILE, ComparisonManifest, lambda m: m.files)
-    if set(manifest.files) != {CONTENT_FILE, TRACE_FILE, COSTS_FILE}:
-        raise _error(ErrorCode.INPUT_SCHEMA, "la comparación no tiene sus tres archivos")
-    if manifest.files[CONTENT_FILE] != manifest.content_id:
-        raise _error(ErrorCode.INPUT_SCHEMA, "la huella del contenido no es la del manifiesto")
-    data: dict[str, bytes] = {}
-    for name, digest in manifest.files.items():
-        raw = (folder / name).read_bytes()
-        if sha256_bytes(raw) != digest:
-            raise _error(ErrorCode.HASH_MISMATCH, f"{name} cambió después de publicarse", name)
-        data[name] = raw
-    try:
-        content = ComparisonContent.model_validate_json(data[CONTENT_FILE])
-        trace = TraceFile.model_validate_json(data[TRACE_FILE])
-        costs = CostReport.model_validate_json(data[COSTS_FILE])
-    except ValueError as error:
-        raise _error(ErrorCode.INPUT_SCHEMA, f"un archivo no es válido: {error}") from error
-    return StoredComparison(folder, manifest, content, trace, costs)

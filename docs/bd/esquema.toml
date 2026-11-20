@@ -13,10 +13,10 @@
 # - «origen» dice de qué archivo y campo sale el dato, o qué proceso lo calcula;
 # - cada tabla recibe además las columnas comunes (sección [comunes]); el generador las agrega.
 
-version = "1.2.0-candidato"
-fecha = "2026-11-08"
+version = "1.3.0-candidato"
+fecha = "2026-11-20"
 motor = "PostgreSQL 17.9"
-estado = "aprobado por el PO en F5 (las tres huellas): vistas nuevas del panel; las tablas no cambian desde D11"
+estado = "candidato de DEV20 F4 (opción A): comparaciones de desarrollo, indicadores I10 a I15, etapas de validación del modelo y de comparación, alternativa xgboost; espera la aprobación de las tres huellas"
 
 [[esquemas]]
 nombre = "control"
@@ -40,7 +40,7 @@ descripcion = "Conjuntos de entrenamiento, entrenamientos, métricas, modelos, s
 
 [[esquemas]]
 nombre = "evaluacion"
-descripcion = "Evaluación final: experimentos, comparaciones, diferencias emparejadas, indicadores y costos."
+descripcion = "Evaluación: comparaciones de desarrollo (DEV20) y la prueba final (DEV26); experimentos, comparaciones, diferencias emparejadas, indicadores y costos."
 
 [[tipos]]
 nombre = "huella"
@@ -179,7 +179,7 @@ fuentes = ["aprendizaje.consultas", "aprendizaje.consulta_reglas"]
 
 [[vistas]]
 nombre = "vistas.indicadores_finales"
-descripcion = "Indicadores I4 a I7 del experimento final con sus intervalos. Vacía hasta la apertura."
+descripcion = "Indicadores I11 a I15 de cada experimento con sus intervalos. Los de desarrollo se ven siempre; los del experimento final, solo después de su apertura."
 fuentes = ["evaluacion.indicadores", "evaluacion.experimentos"]
 
 [[vistas]]
@@ -1116,7 +1116,7 @@ columnas = [
   { nombre = "caso_id", tipo = "text", descripcion = "Caso.", origen = "manifest.json: case_id" },
   { nombre = "caso_version", tipo = "text", descripcion = "Versión del caso.", origen = "manifest.json: case_version" },
   { nombre = "escenario_id", tipo = "text", descripcion = "Escenario simulado.", origen = "manifest.json: scenario_id" },
-  { nombre = "etapa", tipo = "text", descripcion = "search, finalists, final o diagnostic (corrida fuera de una búsqueda o evaluación).", origen = "traza.json (etapa de la semilla); diagnostic si ninguna búsqueda la usa", regla = "etapa IN ('search','finalists','final','diagnostic')" },
+  { nombre = "etapa", tipo = "text", descripcion = "search (búsqueda), finalists (finalistas), final (prueba final), model_validation (validación del modelo, DEV16), development_comparison (comparación de desarrollo, DEV20) o diagnostic (corrida que nada de lo publicado usa).", origen = "traza.json (etapa de la semilla); seleccion.json (validación); corridas.json de la comparación; diagnostic si nada la usa", regla = "etapa IN ('search','finalists','final','model_validation','development_comparison','diagnostic')" },
   { nombre = "semilla_sumo", tipo = "integer", nulo = true, descripcion = "Semilla de SUMO.", origen = "manifest.json: seed" },
   { nombre = "semilla_demanda", tipo = "integer", nulo = true, descripcion = "Semilla de la demanda materializada.", origen = "inputs/manifiesto.json: seeds.demand_seed" },
   { nombre = "protocolo_id", tipo = "text", nulo = true, descripcion = "Protocolo; vacío si el manifiesto no lo dice y ninguna búsqueda lo usa.", origen = "manifest.json: protocol_id o traza.json: identity.protocol_id" },
@@ -1164,8 +1164,8 @@ claves_foraneas = [
 ]
 reglas = [
   { nombre = "exito_con_codigo_cero", sql = "estado <> 'succeeded' OR codigo_salida = 0", descripcion = "Una corrida exitosa terminó con código 0." },
-  { nombre = "etapa_con_plan_y_protocolo", sql = "etapa = 'diagnostic' OR (plan_id IS NOT NULL AND protocolo_id IS NOT NULL)", descripcion = "Una corrida de búsqueda, finalistas o final tiene plan y protocolo." },
-  { nombre = "final_solo_en_prueba", sql = "", descripcion = "Disparador simulacion.validar_corrida(): la etapa final solo en escenarios asignados a test, y la semilla pertenece a esa etapa del protocolo." },
+  { nombre = "etapa_con_plan_y_protocolo", sql = "etapa = 'diagnostic' OR (plan_id IS NOT NULL AND protocolo_id IS NOT NULL)", descripcion = "Una corrida de búsqueda, finalistas, final, validación o comparación tiene plan y protocolo." },
+  { nombre = "final_solo_en_prueba", sql = "", descripcion = "Disparador simulacion.validar_corrida(): la etapa final solo en escenarios asignados a test y la semilla pertenece a esa etapa del protocolo; la validación del modelo usa semillas de finalistas y nunca escenarios de test; la comparación de desarrollo nunca usa escenarios de test ni semillas de ninguna etapa del protocolo (QA18)." },
 ]
 indices = [["escenario_id"], ["plan_id"], ["protocolo_id", "etapa"]]
 
@@ -1971,59 +1971,78 @@ claves_foraneas = [
 [[tablas]]
 esquema = "evaluacion"
 nombre = "experimentos"
-descripcion = "Experimento de evaluación: protocolo, partición y modelo congelados. Su apertura es un hito."
-grano = "Una fila por experimento"
-origen = "Pendiente DEV20 y DEV26 (manifiesto de evaluación)."
-fuente = "pendiente DEV20"
-filas_dev16 = "0 a 1"
+descripcion = "Una comparación de alternativas publicada: de desarrollo (DEV20, sobre validación) o final (DEV26, sobre la prueba, con protocolo y modelo congelados; su apertura es un hito)."
+grano = "Una fila por carpeta publicada en derivados/comparaciones (una repetición con la misma huella de resultado es otra fila)"
+origen = "datos/derivados/comparaciones/<caso>/<carpeta>/: manifiesto.json y comparacion.json"
+fuente = "existe desde DEV20 F4"
+filas_dev16 = "unas pocas"
 cegado = "no"
 clave_primaria = ["experimento_id"]
 columnas = [
-  { nombre = "experimento_id", tipo = "text", descripcion = "Identificador.", origen = "manifiesto de evaluación" },
-  { nombre = "caso_id", tipo = "text", descripcion = "Caso.", origen = "manifiesto de evaluación" },
-  { nombre = "caso_version", tipo = "text", descripcion = "Versión del caso.", origen = "manifiesto de evaluación" },
-  { nombre = "protocolo_id", tipo = "text", descripcion = "Protocolo congelado.", origen = "manifiesto de evaluación" },
-  { nombre = "particion_id", tipo = "text", descripcion = "Partición cuya prueba se usa.", origen = "manifiesto de evaluación" },
-  { nombre = "modelo_id", tipo = "text", descripcion = "Modelo congelado.", origen = "manifiesto de evaluación" },
-  { nombre = "seleccion_id", tipo = "text", descripcion = "Selección fijada al congelar ese modelo.", origen = "manifiesto de evaluación" },
-  { nombre = "alternativas", tipo = "jsonb", descripcion = "Alternativas comparadas: modelo, mediana, vigente, Webster y búsqueda.", origen = "manifiesto de evaluación" },
-  { nombre = "creado_en", tipo = "timestamptz", descripcion = "Cuándo se preparó.", origen = "manifiesto de evaluación" },
-  { nombre = "huella_experimento", tipo = "huella", descripcion = "Huella de lo congelado.", origen = "manifiesto de evaluación" },
+  { nombre = "experimento_id", tipo = "text", descripcion = "Identificador: el código del experimento y la carpeta publicada.", origen = "manifiesto.json: experiment_id y nombre de la carpeta" },
+  { nombre = "codigo", tipo = "text", descripcion = "Código del archivo del experimento, por ejemplo DEV20-DESARROLLO-01.", origen = "manifiesto.json: experiment_id" },
+  { nombre = "tipo", tipo = "text", descripcion = "development (comparación de desarrollo) o final (prueba final).", origen = "manifiesto.json: kind", regla = "tipo IN ('development','final')" },
+  { nombre = "descripcion", tipo = "text", descripcion = "Para qué es.", origen = "comparacion.json: description" },
+  { nombre = "carpeta", tipo = "text", descripcion = "Carpeta publicada, relativa a datos/.", origen = "cargador" },
+  { nombre = "caso_id", tipo = "text", descripcion = "Caso.", origen = "manifiesto.json: case_id" },
+  { nombre = "caso_version", tipo = "text", descripcion = "Versión del caso.", origen = "manifiesto.json: case_version" },
+  { nombre = "protocolo_id", tipo = "text", descripcion = "Protocolo con que se midió.", origen = "comparacion.json: protocol_id" },
+  { nombre = "particion_id", tipo = "text", nulo = true, descripcion = "Partición cuya prueba se usa; vacía en una comparación de desarrollo.", origen = "manifiesto de evaluación final (DEV26)" },
+  { nombre = "modelo_id", tipo = "text", nulo = true, descripcion = "Paquete del estimador; vacío si la comparación no lo dice.", origen = "manifiesto.json de la consulta del estimador (bundle_id)" },
+  { nombre = "seleccion_id", tipo = "text", nulo = true, descripcion = "Selección fijada al congelar el modelo; vacía en una comparación de desarrollo.", origen = "manifiesto de evaluación final (DEV26)" },
+  { nombre = "alternativas", tipo = "jsonb", descripcion = "Alternativas comparadas: model, xgboost, current_plan, webster y search.", origen = "comparacion.json: plans[].alternative" },
+  { nombre = "semillas", tipo = "jsonb", descripcion = "Semillas de la comparación, distintas de todas las del protocolo.", origen = "comparacion.json: seeds" },
+  { nombre = "regla_seleccion", tipo = "text", descripcion = "Regla que clasifica los incidentes de cada semilla.", origen = "comparacion.json: selection_rule" },
+  { nombre = "origen_evidencia", tipo = "text", descripcion = "synthetic o field.", origen = "comparacion.json: evidence_origin", regla = "origen_evidencia IN ('synthetic','field')" },
+  { nombre = "notas", tipo = "jsonb", descripcion = "Notas para leer el resultado.", origen = "comparacion.json: notes" },
+  { nombre = "creado_en", tipo = "timestamptz", descripcion = "Cuándo se publicó.", origen = "manifiesto.json: created_at" },
+  { nombre = "huella_experimento", tipo = "huella", descripcion = "Huella del archivo del experimento.", origen = "comparacion.json: experiment_sha256" },
+  { nombre = "huella_resultado", tipo = "huella", descripcion = "Huella del resultado: la misma en cada repetición del mismo experimento.", origen = "manifiesto.json: content_id" },
+  { nombre = "version_sumo", tipo = "text", descripcion = "Versión de SUMO.", origen = "manifiesto.json: sumo_version" },
+  { nombre = "entorno_id", tipo = "huella", descripcion = "Equipo y versiones.", origen = "manifiesto.json: environment" },
 ]
 claves_foraneas = [
   { columnas = ["caso_id", "caso_version"], referencia = "caso.casos", referidas = ["caso_id", "caso_version"] },
   { columnas = ["protocolo_id"], referencia = "experimento.protocolos", referidas = ["protocolo_id"] },
-  { columnas = ["particion_id"], referencia = "experimento.particiones", referidas = ["particion_id"] },
-  { columnas = ["modelo_id"], referencia = "aprendizaje.modelos", referidas = ["modelo_id"] },
-  { columnas = ["seleccion_id"], referencia = "aprendizaje.seleccion", referidas = ["seleccion_id"] },
+  { columnas = ["particion_id"], referencia = "experimento.particiones", referidas = ["particion_id"], opcional = true },
+  { columnas = ["modelo_id"], referencia = "aprendizaje.modelos", referidas = ["modelo_id"], opcional = true },
+  { columnas = ["seleccion_id"], referencia = "aprendizaje.seleccion", referidas = ["seleccion_id"], opcional = true },
+  { columnas = ["entorno_id"], referencia = "control.entornos", referidas = ["entorno_id"] },
 ]
 unicas = [["particion_id"]]
+reglas = [
+  { nombre = "final_completo", sql = "tipo = 'development' OR (particion_id IS NOT NULL AND modelo_id IS NOT NULL AND seleccion_id IS NOT NULL)", descripcion = "Un experimento final nombra su partición, su modelo y su selección." },
+  { nombre = "desarrollo_sin_particion", sql = "tipo = 'final' OR particion_id IS NULL", descripcion = "Una comparación de desarrollo no ocupa el lugar del experimento final de una partición." },
+]
 
 [[tablas]]
 esquema = "evaluacion"
 nombre = "comparaciones"
-descripcion = "Una alternativa aplicada a un escenario de prueba con una semilla final, con las huellas que prueban que todas usaron la misma demanda."
+descripcion = "Una alternativa aplicada a un escenario con una semilla de la comparación, con las huellas que prueban que todas usaron la misma demanda."
 grano = "Una fila por experimento, escenario, alternativa y semilla"
-origen = "Pendiente DEV20 y DEV26."
-fuente = "pendiente DEV20"
-filas_dev16 = "0"
+origen = "comparacion.json: rows (y corridas.json para la corrida)"
+fuente = "existe desde DEV20 F4"
+filas_dev16 = "cientos por experimento"
 cegado = "raiz:escenario_id"
 clave_primaria = ["comparacion_id"]
 columnas = [
   { nombre = "comparacion_id", tipo = "text", descripcion = "Identificador.", origen = "artefacto de comparación" },
   { nombre = "experimento_id", tipo = "text", descripcion = "Experimento.", origen = "artefacto de comparación" },
-  { nombre = "escenario_id", tipo = "text", descripcion = "Escenario de prueba.", origen = "artefacto de comparación" },
-  { nombre = "alternativa", tipo = "text", descripcion = "model, median, current_plan, webster o search.", origen = "artefacto de comparación", regla = "alternativa IN ('model','median','current_plan','webster','search')" },
-  { nombre = "semilla", tipo = "integer", descripcion = "Semilla final.", origen = "artefacto de comparación" },
-  { nombre = "aplicable", tipo = "boolean", descripcion = "Si la alternativa se pudo calcular.", origen = "artefacto de comparación" },
-  { nombre = "motivo_no_aplicable", tipo = "text", nulo = true, descripcion = "Por qué no; vacío si aplica.", origen = "artefacto de comparación" },
-  { nombre = "run_id", tipo = "text", nulo = true, descripcion = "Corrida que la mide; vacía si no aplica.", origen = "artefacto de comparación" },
-  { nombre = "plan_id", tipo = "huella", nulo = true, descripcion = "Plan aplicado.", origen = "artefacto de comparación" },
-  { nombre = "request_id", tipo = "text", nulo = true, descripcion = "Consulta que dio el plan (modelo y mediana).", origen = "artefacto de comparación" },
-  { nombre = "etiqueta_id", tipo = "text", nulo = true, descripcion = "Etiqueta que dio el plan (búsqueda).", origen = "artefacto de comparación" },
-  { nombre = "comparador_id", tipo = "text", nulo = true, descripcion = "Comparadores que dieron el plan (vigente y Webster).", origen = "artefacto de comparación" },
-  { nombre = "rutas_sha256", tipo = "huella", nulo = true, descripcion = "Huella de la demanda materializada; igual en todas las alternativas del mismo escenario y semilla.", origen = "inputs/manifiesto.json de la corrida" },
-  { nombre = "red_sha256", tipo = "huella", nulo = true, descripcion = "Huella de la red.", origen = "inputs/manifiesto.json de la corrida" },
+  { nombre = "escenario_id", tipo = "text", descripcion = "Escenario: de validación o demostración (desarrollo) o de prueba (final).", origen = "comparacion.json: rows[].scenario_id" },
+  { nombre = "familia_id", tipo = "text", descripcion = "Familia del escenario: la unidad del remuestreo.", origen = "comparacion.json: rows[].family_id" },
+  { nombre = "alternativa", tipo = "text", descripcion = "model (estimador), median, xgboost (exploratorio), current_plan, webster o search.", origen = "comparacion.json: rows[].alternative", regla = "alternativa IN ('model','median','xgboost','current_plan','webster','search')" },
+  { nombre = "semilla", tipo = "integer", descripcion = "Semilla de la comparación (final en DEV26).", origen = "comparacion.json: rows[].seed" },
+  { nombre = "estado_corrida", tipo = "text", nulo = true, descripcion = "succeeded, el estado de una corrida fallida o missing; vacío si no aplica.", origen = "comparacion.json: rows[].run_status" },
+  { nombre = "aplicable", tipo = "boolean", descripcion = "Si la alternativa se pudo calcular.", origen = "comparacion.json: rows[].applicable" },
+  { nombre = "motivo_no_aplicable", tipo = "text", nulo = true, descripcion = "Por qué no; vacío si aplica.", origen = "comparacion.json: rows[].reason" },
+  { nombre = "run_id", tipo = "text", nulo = true, descripcion = "Corrida que la mide; vacía si no aplica o falta.", origen = "corridas.json: runs[].run_id" },
+  { nombre = "plan_id", tipo = "huella", nulo = true, descripcion = "Plan aplicado.", origen = "comparacion.json: plans[].plan_s" },
+  { nombre = "request_id", tipo = "text", nulo = true, descripcion = "Consulta que dio el plan (estimador y XGBoost).", origen = "comparacion.json: rows[].source_id" },
+  { nombre = "etiqueta_id", tipo = "text", nulo = true, descripcion = "Etiqueta que dio el plan (búsqueda).", origen = "comparacion.json: rows[].source_id" },
+  { nombre = "comparador_id", tipo = "text", nulo = true, descripcion = "Comparadores publicados que dieron el plan; vacío si se calcularon al comparar.", origen = "comparacion.json: rows[].source_id" },
+  { nombre = "origen_plan", tipo = "text", nulo = true, descripcion = "De dónde salió el plan, en texto (programa vigente, parámetros de Webster).", origen = "comparacion.json: rows[].source_id" },
+  { nombre = "rutas_sha256", tipo = "huella", nulo = true, descripcion = "Huella de la demanda materializada; igual en todas las alternativas del mismo escenario y semilla.", origen = "comparacion.json: rows[].routes_sha256 (inputs/manifiesto.json: files)" },
+  { nombre = "red_sha256", tipo = "huella", nulo = true, descripcion = "Huella de la red.", origen = "comparacion.json: rows[].network_sha256" },
 ]
 claves_foraneas = [
   { columnas = ["experimento_id"], referencia = "evaluacion.experimentos", referidas = ["experimento_id"] },
@@ -2043,11 +2062,11 @@ reglas = [
 [[tablas]]
 esquema = "evaluacion"
 nombre = "diferencias"
-descripcion = "Diferencia emparejada entre dos alternativas en un escenario y una semilla (I6)."
+descripcion = "Diferencia emparejada entre dos alternativas en un escenario y una semilla (I11, I12 e I15), en el total."
 grano = "Una fila por par de comparaciones, métrica y alcance"
-origen = "Pendiente DEV20 y DEV26 (compare_cohorts de DEV19)."
-fuente = "pendiente DEV20"
-filas_dev16 = "0"
+origen = "comparacion.json: differences (evaluacion.compare.paired_differences)"
+fuente = "existe desde DEV20 F4"
+filas_dev16 = "miles por experimento"
 cegado = "ambas_comparaciones"
 clave_primaria = ["diferencia_id"]
 columnas = [
@@ -2077,17 +2096,17 @@ reglas = [
 [[tablas]]
 esquema = "evaluacion"
 nombre = "indicadores"
-descripcion = "Indicadores finales I4 a I7: valor, numerador, denominador, faltantes e intervalo de confianza."
+descripcion = "Indicadores I11 a I15 de la tesis (TB2): valor, numerador, denominador, faltantes e intervalo de confianza. I11 demora, I12 cercanía a la búsqueda, I13 error de los verdes, I14 costo, I15 colas y detenciones."
 grano = "Una fila por experimento, indicador, métrica, alternativas y alcance"
-origen = "Pendiente DEV20 y DEV26."
-fuente = "pendiente DEV20"
-filas_dev16 = "0"
+origen = "comparacion.json: summaries (I11, I12, I15) y plan_error (I13)"
+fuente = "existe desde DEV20 F4"
+filas_dev16 = "cientos por experimento"
 cegado = "apertura_experimento:experimento_id"
 clave_primaria = ["indicador_id"]
 columnas = [
   { nombre = "indicador_id", tipo = "text", descripcion = "Identificador.", origen = "artefacto de evaluación" },
   { nombre = "experimento_id", tipo = "text", descripcion = "Experimento.", origen = "artefacto de evaluación" },
-  { nombre = "indicador", tipo = "text", descripcion = "I4, I5, I6 o I7.", origen = "artefacto de evaluación", regla = "indicador IN ('I4','I5','I6','I7')" },
+  { nombre = "indicador", tipo = "text", descripcion = "I10 a I15 (numeración de la tesis TB2).", origen = "cargador: I11 demora, I12 demora frente a la búsqueda, I13 error de los verdes, I15 cola y detenciones", regla = "indicador IN ('I10','I11','I12','I13','I14','I15')" },
   { nombre = "metrica", tipo = "text", descripcion = "Métrica concreta, por ejemplo diferencia de demora.", origen = "artefacto de evaluación" },
   { nombre = "alternativa_a", tipo = "text", descripcion = "Alternativa evaluada.", origen = "artefacto de evaluación" },
   { nombre = "alternativa_b", tipo = "text", nulo = true, descripcion = "Referencia comparada; vacía si no es una diferencia.", origen = "artefacto de evaluación" },
@@ -2115,10 +2134,10 @@ reglas = [
 [[tablas]]
 esquema = "evaluacion"
 nombre = "costos"
-descripcion = "Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I7)."
-grano = "Una fila por proceso medido"
-origen = "Pendiente DEV20 y DEV26. Las corridas, búsquedas y entrenamientos ya guardan su duración."
-fuente = "pendiente DEV20"
+descripcion = "Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I14)."
+grano = "Una fila por experimento, alternativa y proceso medido"
+origen = "costos.json de la comparación. Las corridas, búsquedas y entrenamientos guardan además su duración."
+fuente = "existe desde DEV20 F4"
 filas_dev16 = "decenas"
 cegado = "no"
 clave_primaria = ["costo_id"]
@@ -2126,6 +2145,10 @@ columnas = [
   { nombre = "costo_id", tipo = "text", descripcion = "Identificador.", origen = "artefacto de evaluación" },
   { nombre = "proceso_tipo", tipo = "text", descripcion = "search, label_generation, training, query_cold, query_warm o evaluation.", origen = "artefacto de evaluación", regla = "proceso_tipo IN ('search','label_generation','training','query_cold','query_warm','evaluation')" },
   { nombre = "proceso_id", tipo = "text", descripcion = "Identificador del proceso medido; sin clave foránea porque puede venir de varias tablas.", origen = "artefacto de evaluación" },
+  { nombre = "experimento_id", tipo = "text", nulo = true, descripcion = "Experimento que lo midió.", origen = "carpeta de la comparación" },
+  { nombre = "alternativa", tipo = "text", nulo = true, descripcion = "Alternativa a la que corresponde el costo.", origen = "costos.json" },
+  { nombre = "estimado", tipo = "boolean", descripcion = "Si el tiempo es una estimación (no se registró al hacerlo).", origen = "costos.json: estimated" },
+  { nombre = "nota", tipo = "text", nulo = true, descripcion = "Qué incluye.", origen = "costos.json: note" },
   { nombre = "etapa", tipo = "text", descripcion = "initial (costo inicial), query (por consulta) o evaluation.", origen = "artefacto de evaluación", regla = "etapa IN ('initial','query','evaluation')" },
   { nombre = "duracion_s", tipo = "double precision", unidad = "s", descripcion = "Tiempo total.", origen = "artefacto de evaluación", regla = "duracion_s >= 0" },
   { nombre = "simulaciones", tipo = "integer", nulo = true, descripcion = "Corridas incluidas, si aplica.", origen = "artefacto de evaluación" },
@@ -2135,4 +2158,5 @@ columnas = [
 ]
 claves_foraneas = [
   { columnas = ["entorno_id"], referencia = "control.entornos", referidas = ["entorno_id"] },
+  { columnas = ["experimento_id"], referencia = "evaluacion.experimentos", referidas = ["experimento_id"], opcional = true },
 ]

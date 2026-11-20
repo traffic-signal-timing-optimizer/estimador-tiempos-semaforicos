@@ -306,14 +306,25 @@ def _model_rows(world: World) -> dict[str, list[Row]]:
         "evaluacion.experimentos": [
             _row(
                 experimento_id="X1",
+                codigo="X1",
+                tipo="final",
+                descripcion="prueba",
+                carpeta="derivados/comparaciones/demo/x1",
                 **ids,
                 protocolo_id=world.protocol_id,
                 particion_id="P1",
                 modelo_id="M1",
                 seleccion_id="S1",
                 alternativas=["model"],
+                semillas=[7],
+                regla_seleccion="selection-1.1.0",
+                origen_evidencia="synthetic",
+                notas=[],
                 creado_en=MOMENT,
                 huella_experimento=HASH,
+                huella_resultado=HASH,
+                version_sumo="1.27.1",
+                entorno_id=world.entorno,
             )
         ],
     }
@@ -840,8 +851,10 @@ def test_a_difference_needs_both_comparisons_visible(world: World) -> None:
             comparacion_id=f"COMP-{zone.upper()}",
             experimento_id="X1",
             escenario_id=getattr(world, zone),
+            familia_id="F1",
             alternativa="model",
             semilla=7,
+            estado_corrida=None,
             aplicable=True,
             motivo_no_aplicable=None,
             run_id=None,
@@ -849,6 +862,7 @@ def test_a_difference_needs_both_comparisons_visible(world: World) -> None:
             request_id=None,
             etiqueta_id=None,
             comparador_id=None,
+            origen_plan=None,
             rutas_sha256=None,
             red_sha256=None,
         )
@@ -1112,6 +1126,79 @@ def test_a_final_run_needs_a_test_scenario_and_a_final_seed(world: World) -> Non
     assert attempt("RUN-S1", "search", 301) == "SM004"  # semilla final usada en la búsqueda
     # Con una semilla de búsqueda el disparador la acepta; falla después por no tener plan.
     assert attempt("RUN-S2", "search", 101) == "23514"
+
+
+def test_development_runs_never_use_the_test_nor_a_protocol_seed(world: World) -> None:
+    """DEV20 F4: la validación del modelo (DEV16) y la comparación de desarrollo (QA18)."""
+    database = world.database
+
+    def attempt(run_id: str, scenario: str, stage: str, seed: int) -> str | None:
+        row = _run(
+            world,
+            run_id,
+            scenario,
+            etapa=stage,
+            semilla_sumo=seed,
+            protocolo_id=world.protocol_id,
+        )
+        return _sqlstate(lambda: insert(database, {"simulacion.corridas": [row]}))
+
+    comparison, validation = "development_comparison", "model_validation"
+    assert attempt("RUN-C1", world.test, comparison, 4001) == "SM004"  # escenario de prueba
+    assert attempt("RUN-C2", world.train, comparison, 201) == "SM004"  # semilla de finalistas
+    assert attempt("RUN-C3", world.train, comparison, 301) == "SM004"  # semilla final
+    assert attempt("RUN-V1", world.test, validation, 201) == "SM004"  # escenario de prueba
+    assert attempt("RUN-V2", world.train, validation, 4001) == "SM004"  # no es de finalistas
+    # Con lo que corresponde el disparador las acepta; fallan después por no tener plan.
+    assert attempt("RUN-C4", world.train, comparison, 4001) == "23514"
+    assert attempt("RUN-V3", world.train, validation, 201) == "23514"
+
+
+def test_development_indicators_are_visible_and_final_ones_wait(world: World) -> None:
+    """Los indicadores de una comparación de desarrollo se ven sin abrir la prueba (DEV20 F4)."""
+    database = world.database
+    rows = _model_rows(world)
+    final = rows["evaluacion.experimentos"][0]
+    development = {
+        **final,
+        "experimento_id": "X-DES",
+        "codigo": "X-DES",
+        "tipo": "development",
+        "particion_id": None,
+        "seleccion_id": None,
+        "huella_experimento": "e" * 64,
+    }
+    rows["evaluacion.experimentos"].append(development)
+
+    def indicator(experiment: str) -> Row:
+        return _row(
+            indicador_id=f"IND-{experiment}",
+            experimento_id=experiment,
+            indicador="I11",
+            metrica="diferencia de delay",
+            alternativa_a="model",
+            alternativa_b="current_plan",
+            alcance="total",
+            valor=-1.0,
+            unidad="s/veh",
+            numerador=1,
+            denominador=1,
+            faltantes=0,
+            ic_nivel=0.95,
+            ic_inferior=-2.0,
+            ic_superior=0.0,
+            remuestreos=10,
+            semilla_remuestreo=20,
+            agregacion="familias",
+            version_calculo="prueba",
+        )
+
+    rows["evaluacion.indicadores"] = [indicator("X1"), indicator("X-DES")]
+    insert(database, rows)
+    visible = "SELECT indicador_id FROM evaluacion.indicadores ORDER BY 1"
+    assert rows_of(database, visible) == [("IND-X-DES",)]
+    view = "SELECT indicador_id, tipo FROM vistas.indicadores_finales ORDER BY 1"
+    assert rows_of(database, view) == [("IND-X-DES", "development")]
 
 
 def test_a_text_is_stored_as_text_never_as_sql(world: World) -> None:

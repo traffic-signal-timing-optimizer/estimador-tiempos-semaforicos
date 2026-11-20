@@ -1,4 +1,4 @@
--- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.2.0-candidato).
+-- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.3.0-candidato).
 -- No se edita a mano: se cambia el esquema y se vuelve a generar.
 
 CREATE SCHEMA control;
@@ -12,7 +12,7 @@ COMMENT ON SCHEMA simulacion IS 'Lo que produce SUMO: planes, corridas, resultad
 CREATE SCHEMA aprendizaje;
 COMMENT ON SCHEMA aprendizaje IS 'Conjuntos de entrenamiento, entrenamientos, métricas, modelos, selección y consultas al modelo.';
 CREATE SCHEMA evaluacion;
-COMMENT ON SCHEMA evaluacion IS 'Evaluación final: experimentos, comparaciones, diferencias emparejadas, indicadores y costos.';
+COMMENT ON SCHEMA evaluacion IS 'Evaluación: comparaciones de desarrollo (DEV20) y la prueba final (DEV26); experimentos, comparaciones, diferencias emparejadas, indicadores y costos.';
 CREATE SCHEMA vistas;
 COMMENT ON SCHEMA vistas IS 'Vistas del panel y consultas.';
 
@@ -1002,7 +1002,7 @@ CREATE TABLE simulacion.corridas (
     artefacto_id text NOT NULL,
     CONSTRAINT corridas_pk PRIMARY KEY (run_id),
     CONSTRAINT corridas_estado_regla CHECK (estado IN ('succeeded','failed','cancelled')),
-    CONSTRAINT corridas_etapa_regla CHECK (etapa IN ('search','finalists','final','diagnostic')),
+    CONSTRAINT corridas_etapa_regla CHECK (etapa IN ('search','finalists','final','model_validation','development_comparison','diagnostic')),
     CONSTRAINT corridas_terminacion_regla CHECK (terminacion IS NULL OR terminacion IN ('completed','sumo_error','timeout','cancelled','output_budget','memory_budget','not_started')),
     CONSTRAINT corridas_duracion_s_regla CHECK (duracion_s IS NULL OR duracion_s >= 0),
     CONSTRAINT corridas_exito_con_codigo_cero CHECK (estado <> 'succeeded' OR codigo_salida = 0),
@@ -1015,7 +1015,7 @@ COMMENT ON COLUMN simulacion.corridas.creada_en IS 'Cuándo se creó.';
 COMMENT ON COLUMN simulacion.corridas.caso_id IS 'Caso.';
 COMMENT ON COLUMN simulacion.corridas.caso_version IS 'Versión del caso.';
 COMMENT ON COLUMN simulacion.corridas.escenario_id IS 'Escenario simulado.';
-COMMENT ON COLUMN simulacion.corridas.etapa IS 'search, finalists, final o diagnostic (corrida fuera de una búsqueda o evaluación).';
+COMMENT ON COLUMN simulacion.corridas.etapa IS 'search (búsqueda), finalists (finalistas), final (prueba final), model_validation (validación del modelo, DEV16), development_comparison (comparación de desarrollo, DEV20) o diagnostic (corrida que nada de lo publicado usa).';
 COMMENT ON COLUMN simulacion.corridas.semilla_sumo IS 'Semilla de SUMO.';
 COMMENT ON COLUMN simulacion.corridas.semilla_demanda IS 'Semilla de la demanda materializada.';
 COMMENT ON COLUMN simulacion.corridas.protocolo_id IS 'Protocolo; vacío si el manifiesto no lo dice y ninguna búsqueda lo usa.';
@@ -2082,31 +2082,57 @@ COMMENT ON COLUMN aprendizaje.consulta_reglas.artefacto_id IS 'Archivo de datos/
 
 CREATE TABLE evaluacion.experimentos (
     experimento_id text NOT NULL,
+    codigo text NOT NULL,
+    tipo text NOT NULL,
+    descripcion text NOT NULL,
+    carpeta text NOT NULL,
     caso_id text NOT NULL,
     caso_version text NOT NULL,
     protocolo_id text NOT NULL,
-    particion_id text NOT NULL,
-    modelo_id text NOT NULL,
-    seleccion_id text NOT NULL,
+    particion_id text,
+    modelo_id text,
+    seleccion_id text,
     alternativas jsonb NOT NULL,
+    semillas jsonb NOT NULL,
+    regla_seleccion text NOT NULL,
+    origen_evidencia text NOT NULL,
+    notas jsonb NOT NULL,
     creado_en timestamptz NOT NULL,
     huella_experimento control.huella NOT NULL,
+    huella_resultado control.huella NOT NULL,
+    version_sumo text NOT NULL,
+    entorno_id control.huella NOT NULL,
     carga_id text NOT NULL,
     artefacto_id text NOT NULL,
     CONSTRAINT experimentos_pk PRIMARY KEY (experimento_id),
-    CONSTRAINT experimentos_unica_1 UNIQUE (particion_id)
+    CONSTRAINT experimentos_unica_1 UNIQUE (particion_id),
+    CONSTRAINT experimentos_tipo_regla CHECK (tipo IN ('development','final')),
+    CONSTRAINT experimentos_origen_evidencia_regla CHECK (origen_evidencia IN ('synthetic','field')),
+    CONSTRAINT experimentos_final_completo CHECK (tipo = 'development' OR (particion_id IS NOT NULL AND modelo_id IS NOT NULL AND seleccion_id IS NOT NULL)),
+    CONSTRAINT experimentos_desarrollo_sin_particion CHECK (tipo = 'final' OR particion_id IS NULL)
 );
-COMMENT ON TABLE evaluacion.experimentos IS 'Experimento de evaluación: protocolo, partición y modelo congelados. Su apertura es un hito.';
-COMMENT ON COLUMN evaluacion.experimentos.experimento_id IS 'Identificador.';
+COMMENT ON TABLE evaluacion.experimentos IS 'Una comparación de alternativas publicada: de desarrollo (DEV20, sobre validación) o final (DEV26, sobre la prueba, con protocolo y modelo congelados; su apertura es un hito).';
+COMMENT ON COLUMN evaluacion.experimentos.experimento_id IS 'Identificador: el código del experimento y la carpeta publicada.';
+COMMENT ON COLUMN evaluacion.experimentos.codigo IS 'Código del archivo del experimento, por ejemplo DEV20-DESARROLLO-01.';
+COMMENT ON COLUMN evaluacion.experimentos.tipo IS 'development (comparación de desarrollo) o final (prueba final).';
+COMMENT ON COLUMN evaluacion.experimentos.descripcion IS 'Para qué es.';
+COMMENT ON COLUMN evaluacion.experimentos.carpeta IS 'Carpeta publicada, relativa a datos/.';
 COMMENT ON COLUMN evaluacion.experimentos.caso_id IS 'Caso.';
 COMMENT ON COLUMN evaluacion.experimentos.caso_version IS 'Versión del caso.';
-COMMENT ON COLUMN evaluacion.experimentos.protocolo_id IS 'Protocolo congelado.';
-COMMENT ON COLUMN evaluacion.experimentos.particion_id IS 'Partición cuya prueba se usa.';
-COMMENT ON COLUMN evaluacion.experimentos.modelo_id IS 'Modelo congelado.';
-COMMENT ON COLUMN evaluacion.experimentos.seleccion_id IS 'Selección fijada al congelar ese modelo.';
-COMMENT ON COLUMN evaluacion.experimentos.alternativas IS 'Alternativas comparadas: modelo, mediana, vigente, Webster y búsqueda.';
-COMMENT ON COLUMN evaluacion.experimentos.creado_en IS 'Cuándo se preparó.';
-COMMENT ON COLUMN evaluacion.experimentos.huella_experimento IS 'Huella de lo congelado.';
+COMMENT ON COLUMN evaluacion.experimentos.protocolo_id IS 'Protocolo con que se midió.';
+COMMENT ON COLUMN evaluacion.experimentos.particion_id IS 'Partición cuya prueba se usa; vacía en una comparación de desarrollo.';
+COMMENT ON COLUMN evaluacion.experimentos.modelo_id IS 'Paquete del estimador; vacío si la comparación no lo dice.';
+COMMENT ON COLUMN evaluacion.experimentos.seleccion_id IS 'Selección fijada al congelar el modelo; vacía en una comparación de desarrollo.';
+COMMENT ON COLUMN evaluacion.experimentos.alternativas IS 'Alternativas comparadas: model, xgboost, current_plan, webster y search.';
+COMMENT ON COLUMN evaluacion.experimentos.semillas IS 'Semillas de la comparación, distintas de todas las del protocolo.';
+COMMENT ON COLUMN evaluacion.experimentos.regla_seleccion IS 'Regla que clasifica los incidentes de cada semilla.';
+COMMENT ON COLUMN evaluacion.experimentos.origen_evidencia IS 'synthetic o field.';
+COMMENT ON COLUMN evaluacion.experimentos.notas IS 'Notas para leer el resultado.';
+COMMENT ON COLUMN evaluacion.experimentos.creado_en IS 'Cuándo se publicó.';
+COMMENT ON COLUMN evaluacion.experimentos.huella_experimento IS 'Huella del archivo del experimento.';
+COMMENT ON COLUMN evaluacion.experimentos.huella_resultado IS 'Huella del resultado: la misma en cada repetición del mismo experimento.';
+COMMENT ON COLUMN evaluacion.experimentos.version_sumo IS 'Versión de SUMO.';
+COMMENT ON COLUMN evaluacion.experimentos.entorno_id IS 'Equipo y versiones.';
 COMMENT ON COLUMN evaluacion.experimentos.carga_id IS 'Carga que escribió la fila.';
 COMMENT ON COLUMN evaluacion.experimentos.artefacto_id IS 'Archivo de datos/ (o acta del repositorio) del que sale la fila.';
 
@@ -2114,8 +2140,10 @@ CREATE TABLE evaluacion.comparaciones (
     comparacion_id text NOT NULL,
     experimento_id text NOT NULL,
     escenario_id text NOT NULL,
+    familia_id text NOT NULL,
     alternativa text NOT NULL,
     semilla integer NOT NULL,
+    estado_corrida text,
     aplicable boolean NOT NULL,
     motivo_no_aplicable text,
     run_id text,
@@ -2123,28 +2151,32 @@ CREATE TABLE evaluacion.comparaciones (
     request_id text,
     etiqueta_id text,
     comparador_id text,
+    origen_plan text,
     rutas_sha256 control.huella,
     red_sha256 control.huella,
     carga_id text NOT NULL,
     artefacto_id text NOT NULL,
     CONSTRAINT comparaciones_pk PRIMARY KEY (comparacion_id),
     CONSTRAINT comparaciones_unica_1 UNIQUE (experimento_id, escenario_id, alternativa, semilla),
-    CONSTRAINT comparaciones_alternativa_regla CHECK (alternativa IN ('model','median','current_plan','webster','search')),
+    CONSTRAINT comparaciones_alternativa_regla CHECK (alternativa IN ('model','median','xgboost','current_plan','webster','search')),
     CONSTRAINT comparaciones_motivo_si_no_aplica CHECK (aplicable OR motivo_no_aplicable IS NOT NULL)
 );
-COMMENT ON TABLE evaluacion.comparaciones IS 'Una alternativa aplicada a un escenario de prueba con una semilla final, con las huellas que prueban que todas usaron la misma demanda.';
+COMMENT ON TABLE evaluacion.comparaciones IS 'Una alternativa aplicada a un escenario con una semilla de la comparación, con las huellas que prueban que todas usaron la misma demanda.';
 COMMENT ON COLUMN evaluacion.comparaciones.comparacion_id IS 'Identificador.';
 COMMENT ON COLUMN evaluacion.comparaciones.experimento_id IS 'Experimento.';
-COMMENT ON COLUMN evaluacion.comparaciones.escenario_id IS 'Escenario de prueba.';
-COMMENT ON COLUMN evaluacion.comparaciones.alternativa IS 'model, median, current_plan, webster o search.';
-COMMENT ON COLUMN evaluacion.comparaciones.semilla IS 'Semilla final.';
+COMMENT ON COLUMN evaluacion.comparaciones.escenario_id IS 'Escenario: de validación o demostración (desarrollo) o de prueba (final).';
+COMMENT ON COLUMN evaluacion.comparaciones.familia_id IS 'Familia del escenario: la unidad del remuestreo.';
+COMMENT ON COLUMN evaluacion.comparaciones.alternativa IS 'model (estimador), median, xgboost (exploratorio), current_plan, webster o search.';
+COMMENT ON COLUMN evaluacion.comparaciones.semilla IS 'Semilla de la comparación (final en DEV26).';
+COMMENT ON COLUMN evaluacion.comparaciones.estado_corrida IS 'succeeded, el estado de una corrida fallida o missing; vacío si no aplica.';
 COMMENT ON COLUMN evaluacion.comparaciones.aplicable IS 'Si la alternativa se pudo calcular.';
 COMMENT ON COLUMN evaluacion.comparaciones.motivo_no_aplicable IS 'Por qué no; vacío si aplica.';
-COMMENT ON COLUMN evaluacion.comparaciones.run_id IS 'Corrida que la mide; vacía si no aplica.';
+COMMENT ON COLUMN evaluacion.comparaciones.run_id IS 'Corrida que la mide; vacía si no aplica o falta.';
 COMMENT ON COLUMN evaluacion.comparaciones.plan_id IS 'Plan aplicado.';
-COMMENT ON COLUMN evaluacion.comparaciones.request_id IS 'Consulta que dio el plan (modelo y mediana).';
+COMMENT ON COLUMN evaluacion.comparaciones.request_id IS 'Consulta que dio el plan (estimador y XGBoost).';
 COMMENT ON COLUMN evaluacion.comparaciones.etiqueta_id IS 'Etiqueta que dio el plan (búsqueda).';
-COMMENT ON COLUMN evaluacion.comparaciones.comparador_id IS 'Comparadores que dieron el plan (vigente y Webster).';
+COMMENT ON COLUMN evaluacion.comparaciones.comparador_id IS 'Comparadores publicados que dieron el plan; vacío si se calcularon al comparar.';
+COMMENT ON COLUMN evaluacion.comparaciones.origen_plan IS 'De dónde salió el plan, en texto (programa vigente, parámetros de Webster).';
 COMMENT ON COLUMN evaluacion.comparaciones.rutas_sha256 IS 'Huella de la demanda materializada; igual en todas las alternativas del mismo escenario y semilla.';
 COMMENT ON COLUMN evaluacion.comparaciones.red_sha256 IS 'Huella de la red.';
 COMMENT ON COLUMN evaluacion.comparaciones.carga_id IS 'Carga que escribió la fila.';
@@ -2171,7 +2203,7 @@ CREATE TABLE evaluacion.diferencias (
     CONSTRAINT diferencias_veredicto_regla CHECK (veredicto IN ('a_lower','b_lower','equal','undetermined','not_comparable')),
     CONSTRAINT diferencias_par_distinto CHECK (comparacion_a_id <> comparacion_b_id)
 );
-COMMENT ON TABLE evaluacion.diferencias IS 'Diferencia emparejada entre dos alternativas en un escenario y una semilla (I6).';
+COMMENT ON TABLE evaluacion.diferencias IS 'Diferencia emparejada entre dos alternativas en un escenario y una semilla (I11, I12 e I15), en el total.';
 COMMENT ON COLUMN evaluacion.diferencias.diferencia_id IS 'Identificador.';
 COMMENT ON COLUMN evaluacion.diferencias.experimento_id IS 'Experimento.';
 COMMENT ON COLUMN evaluacion.diferencias.comparacion_a_id IS 'Primera alternativa.';
@@ -2211,13 +2243,13 @@ CREATE TABLE evaluacion.indicadores (
     carga_id text NOT NULL,
     artefacto_id text NOT NULL,
     CONSTRAINT indicadores_pk PRIMARY KEY (indicador_id),
-    CONSTRAINT indicadores_indicador_regla CHECK (indicador IN ('I4','I5','I6','I7')),
+    CONSTRAINT indicadores_indicador_regla CHECK (indicador IN ('I10','I11','I12','I13','I14','I15')),
     CONSTRAINT indicadores_intervalo_ordenado CHECK (ic_inferior IS NULL OR ic_superior IS NULL OR ic_inferior <= ic_superior)
 );
-COMMENT ON TABLE evaluacion.indicadores IS 'Indicadores finales I4 a I7: valor, numerador, denominador, faltantes e intervalo de confianza.';
+COMMENT ON TABLE evaluacion.indicadores IS 'Indicadores I11 a I15 de la tesis (TB2): valor, numerador, denominador, faltantes e intervalo de confianza. I11 demora, I12 cercanía a la búsqueda, I13 error de los verdes, I14 costo, I15 colas y detenciones.';
 COMMENT ON COLUMN evaluacion.indicadores.indicador_id IS 'Identificador.';
 COMMENT ON COLUMN evaluacion.indicadores.experimento_id IS 'Experimento.';
-COMMENT ON COLUMN evaluacion.indicadores.indicador IS 'I4, I5, I6 o I7.';
+COMMENT ON COLUMN evaluacion.indicadores.indicador IS 'I10 a I15 (numeración de la tesis TB2).';
 COMMENT ON COLUMN evaluacion.indicadores.metrica IS 'Métrica concreta, por ejemplo diferencia de demora.';
 COMMENT ON COLUMN evaluacion.indicadores.alternativa_a IS 'Alternativa evaluada.';
 COMMENT ON COLUMN evaluacion.indicadores.alternativa_b IS 'Referencia comparada; vacía si no es una diferencia.';
@@ -2241,6 +2273,10 @@ CREATE TABLE evaluacion.costos (
     costo_id text NOT NULL,
     proceso_tipo text NOT NULL,
     proceso_id text NOT NULL,
+    experimento_id text,
+    alternativa text,
+    estimado boolean NOT NULL,
+    nota text,
     etapa text NOT NULL,
     duracion_s double precision NOT NULL,
     simulaciones integer,
@@ -2254,10 +2290,14 @@ CREATE TABLE evaluacion.costos (
     CONSTRAINT costos_etapa_regla CHECK (etapa IN ('initial','query','evaluation')),
     CONSTRAINT costos_duracion_s_regla CHECK (duracion_s >= 0)
 );
-COMMENT ON TABLE evaluacion.costos IS 'Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I7).';
+COMMENT ON TABLE evaluacion.costos IS 'Costo computacional de cada proceso, separado en inicial, por consulta y de evaluación (I14).';
 COMMENT ON COLUMN evaluacion.costos.costo_id IS 'Identificador.';
 COMMENT ON COLUMN evaluacion.costos.proceso_tipo IS 'search, label_generation, training, query_cold, query_warm o evaluation.';
 COMMENT ON COLUMN evaluacion.costos.proceso_id IS 'Identificador del proceso medido; sin clave foránea porque puede venir de varias tablas.';
+COMMENT ON COLUMN evaluacion.costos.experimento_id IS 'Experimento que lo midió.';
+COMMENT ON COLUMN evaluacion.costos.alternativa IS 'Alternativa a la que corresponde el costo.';
+COMMENT ON COLUMN evaluacion.costos.estimado IS 'Si el tiempo es una estimación (no se registró al hacerlo).';
+COMMENT ON COLUMN evaluacion.costos.nota IS 'Qué incluye.';
 COMMENT ON COLUMN evaluacion.costos.etapa IS 'initial (costo inicial), query (por consulta) o evaluation.';
 COMMENT ON COLUMN evaluacion.costos.duracion_s IS 'Tiempo total. Unidad: s.';
 COMMENT ON COLUMN evaluacion.costos.simulaciones IS 'Corridas incluidas, si aplica.';
@@ -2473,8 +2513,9 @@ ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_2 FOREIGN KEY
 ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_3 FOREIGN KEY (particion_id) REFERENCES experimento.particiones (particion_id);
 ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_4 FOREIGN KEY (modelo_id) REFERENCES aprendizaje.modelos (modelo_id);
 ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_5 FOREIGN KEY (seleccion_id) REFERENCES aprendizaje.seleccion (seleccion_id);
-ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_6 FOREIGN KEY (carga_id) REFERENCES control.cargas (carga_id);
-ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_7 FOREIGN KEY (artefacto_id) REFERENCES control.artefactos (artefacto_id);
+ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_6 FOREIGN KEY (entorno_id) REFERENCES control.entornos (entorno_id);
+ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_7 FOREIGN KEY (carga_id) REFERENCES control.cargas (carga_id);
+ALTER TABLE evaluacion.experimentos ADD CONSTRAINT experimentos_fk_8 FOREIGN KEY (artefacto_id) REFERENCES control.artefactos (artefacto_id);
 ALTER TABLE evaluacion.comparaciones ADD CONSTRAINT comparaciones_fk_1 FOREIGN KEY (experimento_id) REFERENCES evaluacion.experimentos (experimento_id);
 ALTER TABLE evaluacion.comparaciones ADD CONSTRAINT comparaciones_fk_2 FOREIGN KEY (escenario_id) REFERENCES experimento.escenarios (escenario_id);
 ALTER TABLE evaluacion.comparaciones ADD CONSTRAINT comparaciones_fk_3 FOREIGN KEY (run_id) REFERENCES simulacion.corridas (run_id);
@@ -2493,8 +2534,9 @@ ALTER TABLE evaluacion.indicadores ADD CONSTRAINT indicadores_fk_1 FOREIGN KEY (
 ALTER TABLE evaluacion.indicadores ADD CONSTRAINT indicadores_fk_2 FOREIGN KEY (carga_id) REFERENCES control.cargas (carga_id);
 ALTER TABLE evaluacion.indicadores ADD CONSTRAINT indicadores_fk_3 FOREIGN KEY (artefacto_id) REFERENCES control.artefactos (artefacto_id);
 ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_1 FOREIGN KEY (entorno_id) REFERENCES control.entornos (entorno_id);
-ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_2 FOREIGN KEY (carga_id) REFERENCES control.cargas (carga_id);
-ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_3 FOREIGN KEY (artefacto_id) REFERENCES control.artefactos (artefacto_id);
+ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_2 FOREIGN KEY (experimento_id) REFERENCES evaluacion.experimentos (experimento_id);
+ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_3 FOREIGN KEY (carga_id) REFERENCES control.cargas (carga_id);
+ALTER TABLE evaluacion.costos ADD CONSTRAINT costos_fk_4 FOREIGN KEY (artefacto_id) REFERENCES control.artefactos (artefacto_id);
 
 CREATE INDEX corridas_ix_escenario_id ON simulacion.corridas (escenario_id);
 CREATE INDEX corridas_ix_plan_id ON simulacion.corridas (plan_id);

@@ -1279,6 +1279,14 @@
   [
    "version_calculo",
    "text"
+  ],
+  [
+   "tipo",
+   "text"
+  ],
+  [
+   "codigo",
+   "text"
   ]
  ],
  "metricas_modelos": [
