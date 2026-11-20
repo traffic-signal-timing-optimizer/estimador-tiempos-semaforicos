@@ -66,6 +66,7 @@ __all__ = [
     "QueryManifest",
     "StoredQuery",
     "estimate_plan",
+    "estimate_request",
     "read_query",
 ]
 
@@ -186,12 +187,37 @@ def estimate_plan(  # noqa: PLR0913  (cada opción de la CLI queda a la vista)
             paquete o el programa vigente fue alterado; RUN_EXISTS si el ``request_id`` ya tiene
             consulta publicada.
     """
+    return estimate_request(
+        workspace,
+        read_json(request_path, "solicitud"),
+        case_path,
+        model,
+        current_program=current_program,
+        keep_rule=keep_rule,
+        clock=clock,
+    )
+
+
+def estimate_request(  # noqa: PLR0913  (cada opción de la CLI queda a la vista)
+    workspace: Path,
+    request_data: object,
+    case_path: Path,
+    model: str = "median",
+    *,
+    current_program: Path | None = None,
+    keep_rule: KeepRule | None = None,
+    clock: Callable[[], datetime] = utc_now,
+) -> EstimateResult:
+    """Como ``estimate_plan``, con la solicitud ya leída (la usa ``evaluate run``, DEV20).
+
+    Raises:
+        Lo mismo que ``estimate_plan``.
+    """
     case, order = read_case(case_path), read_case_order(case_path)
     prepared = prepare(case, order)
     stored = _bundle(workspace, model, case, order)
     current = None if current_program is None else read_current_program(current_program, case)
     rule = keep_rule or KeepRule()
-    request_data = read_json(request_path, "solicitud")
     result = estimate(request_data, stored, prepared, current_plan=current, keep_rule=rule)
     folder: Path | None = None
     if result.request is not None:
