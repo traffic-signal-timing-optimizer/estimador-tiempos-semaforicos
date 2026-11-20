@@ -67,6 +67,7 @@ from semaforo.app.split_commands import create_split_set, validate_split_set
 from semaforo.cli.bd_comandos import add_database_commands, run_database
 from semaforo.cli.doctor import configure_doctor, run_doctor, summary
 from semaforo.cli.model_comandos import add_model_commands, run_model
+from semaforo.cli.plan_comandos import add_plan_commands, run_plan
 from semaforo.cli.salida import emit as _emit
 from semaforo.cli.salida import say as _say
 from semaforo.cli.salida import with_exit as _with_exit
@@ -245,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
         *_add_experiment_commands(groups.add_parser),
         *add_database_commands(groups.add_parser),
         *add_model_commands(groups.add_parser),
+        *add_plan_commands(groups.add_parser),
     ):
         command.add_argument(
             "--workspace",
@@ -413,6 +415,7 @@ COMMAND_GROUPS = {
     "runs": _runs,
     "bd": run_database,
     "model": run_model,
+    "plan": run_plan,
 }
 
 

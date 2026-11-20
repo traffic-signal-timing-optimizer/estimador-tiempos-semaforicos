@@ -57,8 +57,9 @@ Un solo programa con 12 paquetes (ADR01). No son servicios: se comunican import�
 | `splits` | Crear y comprobar particiones | DEV12 |
 | `bd` | Base y panel: 14 comandos (sección 4) | DEV31 |
 | `model` | Entrenar (`train`), elegir (`select`, usa SUMO), empaquetar (`package`), congelar (`freeze`) y abrir un paquete (`verify`) | DEV16 y DEV17 |
+| `plan` | Consultar ciclo y verdes **sin SUMO** (`estimate`). Publica cada consulta en `derivados/consultas/<caso>/` | DEV18 |
 
-La búsqueda y los comparadores aún no tienen comando: corren con guiones de `scripts/`. **Códigos de salida de `model`:** 0 hecho; 2 entrada inválida; 3 modelo incompatible o falta SUMO; 4 fallo de una simulación; 5 algo alterado, ruta no permitida o carpeta existente; 6 congelar sin el protocolo congelado. **Códigos de salida de `bd`:** 0 correcto; 2 entrada inválida; 3 falta una dependencia; 4 fallo de proceso; 5 difiere o está incompleta; 6 no concluyente o protocolo violado.
+La búsqueda y los comparadores aún no tienen comando: corren con guiones de `scripts/`. **Códigos de salida de `plan estimate`:** 0 consulta registrada, **sea cual sea su estado** (hay que leer `status`); 2 solicitud fuera de contrato o archivo inválido (no se publica); 3 sin paquete compatible; 5 algo alterado o `request_id` ya publicado. **Códigos de salida de `model`:** 0 hecho; 2 entrada inválida; 3 modelo incompatible o falta SUMO; 4 fallo de una simulación; 5 algo alterado, ruta no permitida o carpeta existente; 6 congelar sin el protocolo congelado. **Códigos de salida de `bd`:** 0 correcto; 2 entrada inválida; 3 falta una dependencia; 4 fallo de proceso; 5 difiere o está incompleta; 6 no concluyente o protocolo violado.
 
 ## 4. Cómo entran los datos a la base
 
