@@ -177,10 +177,10 @@ acta = "docs/actas/2026-11-19-dev16-f5-cierre.md"
 [[fase]]
 id = "DEV17 a DEV18"
 titulo = "Empaquetar el modelo y consultarlo"
-sirve_para = "El modelo propone tiempos y las reglas los corrigen. DEV17 (paquete del modelo): F0 aprobada por el PO el 2026-11-19; F1 hecha el 2026-11-19 (dominio: acepta cualquier demanda del caso y avisa si el modelo no la conoce); F2 hecha el 2026-11-19 (paquete cerrado: alterado no se abre, un pickle nunca se ejecuta); F3 hecha el 2026-11-19 (comandos model train, select, package, freeze y verify)."
+sirve_para = "El modelo propone tiempos y las reglas los corrigen. DEV17 (paquete del modelo): F0 aprobada por el PO el 2026-11-19; F1 hecha el 2026-11-19 (dominio: acepta cualquier demanda del caso y avisa si el modelo no la conoce); F2 hecha el 2026-11-19 (paquete cerrado: alterado no se abre, un pickle nunca se ejecuta); F3 hecha el 2026-11-19 (comandos model train, select, package, freeze y verify); F4 hecha el 2026-11-19 (paquetes reales en la base, conciliación sin diferencias); F5 hecha el 2026-11-19 (seguridad, 14 de 14 daños detectados, corrección I3 del orden de ajuste con paquetes nuevos; cumple los 7 criterios, espera visto bueno del PO). DEV18 (consulta): F0 aprobada por el PO el 2026-11-19."
 estado = "en_curso"
 fecha = "2026-11-19"
-acta = "docs/actas/2026-11-19-dev17-f3-comandos.md"
+acta = "docs/actas/2026-11-19-dev17-f5-cierre.md"
 
 [[fase]]
 id = "DEV20 a DEV21"
