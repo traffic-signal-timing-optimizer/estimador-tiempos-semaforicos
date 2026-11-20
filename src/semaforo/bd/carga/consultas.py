@@ -67,13 +67,19 @@ def query_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Cas
         raise CargaError(
             ErrorCode.INPUT_SCHEMA, "la solicitud no cumple su contrato", REQUEST_FILE
         ) from error
-    if (request.request_id, request.case_id, request.case_version) != (
-        response.request_id,
-        response.case_id,
-        response.case_version,
-    ):
+    if request.request_id != response.request_id:
         raise CargaError(
             ErrorCode.INPUT_SCHEMA, "la solicitud no es la de la respuesta", REQUEST_FILE
+        )
+    # Una solicitud de otro caso o versión se registra: es lo que se rechazó (invalid_input). La
+    # fila queda con el caso de la respuesta, que es el que existe en la base; la solicitud
+    # original sigue en su archivo.
+    other_case = (request.case_id, request.case_version) != key
+    if other_case and response.status != "invalid_input":
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA,
+            "la solicitud es de otro caso y la respuesta no la rechazó",
+            REQUEST_FILE,
         )
 
     unit = Unit(key=f"consulta:{folder}", kind="query")

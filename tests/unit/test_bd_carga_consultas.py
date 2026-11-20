@@ -146,6 +146,16 @@ def test_a_warning_is_a_rule_row(tmp_path: Path) -> None:
     assert (rule["codigo"], rule["campo"]) == ("FUERA_DE_LO_APRENDIDO", "demand")
 
 
+def test_a_request_of_another_case_version_is_recorded_as_invalid_input(tmp_path: Path) -> None:
+    workspace, folder = published(tmp_path, {**request("REQ-4"), "case_version": "9.9.9"})
+    unit = query_unit(workspace, folder, CASES)
+    check_columns(unit)
+    (row,) = unit.rows["aprendizaje.consultas"]
+    assert (row["estado"], row["caso_version"], row["plan_id"]) == ("invalid_input", "1.0.0", None)
+    (rule,) = unit.rows["aprendizaje.consulta_reglas"]
+    assert (rule["codigo"], rule["campo"]) == ("INPUT_SCHEMA", "case_id")
+
+
 def test_an_altered_query_is_not_loaded(tmp_path: Path) -> None:
     workspace, folder = published(tmp_path, request("REQ-1"))
     target = workspace / folder / "respuesta.json"
