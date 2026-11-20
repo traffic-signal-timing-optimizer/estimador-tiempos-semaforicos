@@ -13,7 +13,9 @@ class ErrorCode(StrEnum):
     OUT_OF_DOMAIN y MODEL_INCOMPATIBLE (también del diseño técnico) llegan con el paquete del
     modelo (DEV17): una demanda fuera de los límites del caso, y un paquete hecho para otro caso,
     otras reglas u otro orden de entradas y salidas. PROTOCOL_NOT_FROZEN (también del diseño):
-    congelar un modelo cuyo protocolo no está congelado.
+    congelar un modelo cuyo protocolo no está congelado. SPLIT_LEAKAGE (también del diseño): datos
+    o semillas de una etapa que se cuelan en otra (DEV20: una semilla de la comparación que ya es
+    de búsqueda, finalistas o prueba final).
     """
 
     INPUT_SCHEMA = "INPUT_SCHEMA"
@@ -27,6 +29,7 @@ class ErrorCode(StrEnum):
     OUT_OF_DOMAIN = "OUT_OF_DOMAIN"
     MODEL_INCOMPATIBLE = "MODEL_INCOMPATIBLE"
     PROTOCOL_NOT_FROZEN = "PROTOCOL_NOT_FROZEN"
+    SPLIT_LEAKAGE = "SPLIT_LEAKAGE"
 
 
 class DomainError(Exception):

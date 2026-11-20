@@ -26,6 +26,7 @@ EXIT_CODES: dict[ErrorCode, int] = {
     ErrorCode.PATH_NOT_ALLOWED: 5,
     ErrorCode.RUN_EXISTS: 5,
     ErrorCode.PROTOCOL_NOT_FROZEN: 6,
+    ErrorCode.SPLIT_LEAKAGE: 6,
 }
 
 
