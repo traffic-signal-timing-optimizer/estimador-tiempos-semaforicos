@@ -65,6 +65,7 @@ from semaforo.dominio.errors import ErrorCode
 from semaforo.dominio.feasibility import PreparedCase, prepare
 from semaforo.dominio.protocol import Protocol, parse_protocol
 from semaforo.dominio.scenario import Scenario, evidence_origin
+from semaforo.estimacion.service import estimate
 from semaforo.estimacion.store import QUERIES, StoredQuery, is_published_folder, read_query
 from semaforo.evaluacion.compare import (
     METRICS,
@@ -288,6 +289,47 @@ class PreparedExperiment:
     notes: list[str]
     plan_error: dict[str, dict[str, PlanErrorSummary]]
     initial: list[StageCost]
+    query_cold_s: dict[str, float]
+    query_warm_s: dict[str, float]
+
+
+WARM_REPEATS = 3
+
+
+def _query_timing(
+    workspace: Path,
+    spec: ExperimentSpec,
+    order: AdjustOrder | None,
+    prepared: PreparedCase,
+    scenarios: Mapping[str, Scenario],
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Costo por consulta (I14, D8), medido en esta corrida sin publicar nada.
+
+    - **En frío:** abrir y verificar el paquete y responder la primera consulta.
+    - **En caliente:** la mediana de responder cada escenario ``WARM_REPEATS`` veces con el
+      paquete ya abierto.
+
+    Se mide siempre, aunque las consultas publicadas se reutilicen de una corrida anterior.
+    """
+    requests = [
+        {**scenarios[e.scenario_id].request.model_dump(mode="json"), "request_id": "costo"}
+        for e in spec.scenarios
+    ]
+    cold: dict[str, float] = {}
+    warm: dict[str, float] = {}
+    for alternative, bundle in sorted(spec.bundles.items()):
+        started = time.perf_counter()
+        stored = read_bundle(resolve(workspace, bundle), prepared.case, order)
+        estimate(requests[0], stored, prepared)
+        cold[alternative] = time.perf_counter() - started
+        times: list[float] = []
+        for _ in range(WARM_REPEATS):
+            for request in requests:
+                started = time.perf_counter()
+                estimate(request, stored, prepared)
+                times.append(time.perf_counter() - started)
+        warm[alternative] = statistics.median(times)
+    return cold, warm
 
 
 def _policy(rule_id: str) -> IncidentPolicy:
@@ -673,6 +715,7 @@ def prepare_experiment(
             f"Los parámetros de Webster ({parameters.parameter_set}) siguen provisionales: "
             "falta la revisión del especialista (DEC08)."
         )
+    cold, warm = _query_timing(workspace, spec, order, prepared, scenarios)
     initial: list[StageCost] = []
     train_simulations = _train_label_simulations(workspace, case, dataset)
     for alternative in sorted(spec.bundles):
@@ -732,6 +775,8 @@ def prepare_experiment(
         notes=notes,
         plan_error=_plan_errors(case, spec, answers, labels),
         initial=initial,
+        query_cold_s=cold,
+        query_warm_s=warm,
     )
 
 
@@ -811,16 +856,8 @@ def _costs(
         else cost
         for cost in ready.initial
     ]
-    cold: dict[str, float | None] = {}
-    warm: dict[str, float | None] = {}
-    for alternative in sorted(ready.spec.bundles):
-        fresh = [
-            c.wall_s
-            for c in ready.query_costs
-            if c.alternative == alternative and c.wall_s is not None
-        ]
-        cold[alternative] = fresh[0] if fresh else None
-        warm[alternative] = statistics.median(fresh[1:]) if len(fresh) > 1 else None
+    cold: dict[str, float | None] = dict(ready.query_cold_s)
+    warm: dict[str, float | None] = dict(ready.query_warm_s)
     by_key = {(r.run.scenario_id, r.run.plan_key): 0.0 for r in records}
     counts = dict.fromkeys(by_key, 0)
     for record in records:

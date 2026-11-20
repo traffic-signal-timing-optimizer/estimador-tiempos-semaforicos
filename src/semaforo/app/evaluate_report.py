@@ -107,7 +107,7 @@ def _cohort(stored: StoredComparison) -> Html:
     for row in stored.content.rows:
         if not row.applicable:
             continue
-        counts = totals.setdefault(row.alternative, [0, 0, 0, 0, 0, 0, 0])
+        counts = totals.setdefault(row.alternative, [0, 0, 0, 0, 0, 0, 0, 0])
         counts[0] += 1
         run = None if row.plan_key is None else runs.get((row.scenario_id, row.plan_key, row.seed))
         if run is None or not run.measured:
@@ -119,6 +119,7 @@ def _cohort(stored: StoredComparison) -> Html:
         counts[5] += run.not_inserted or 0
         delay = run.measures.get("delay", {}).get(TOTAL)
         counts[6] += int(delay is not None and delay.status == "censored")
+        counts[7] += int(run.incident_class not in {None, "clean"})
     rows = [
         [_name(alternative, stored), *(str(v) for v in values)]
         for alternative, values in sorted(totals.items())
@@ -134,9 +135,10 @@ def _cohort(stored: StoredComparison) -> Html:
             "Sin terminar",
             "No insertados",
             "Semillas censuradas",
+            "Semillas con incidentes (colapso, choque o atasco)",
         ],
         rows,
-        numeric=frozenset(range(1, 8)),
+        numeric=frozenset(range(1, 9)),
         row_headers=True,
     )
 
@@ -255,7 +257,11 @@ def _costs(stored: StoredComparison) -> list[Html]:
         table("Costo inicial (I14)", headers, initial, numeric=frozenset({1, 2})),
         table(
             "Costo por consulta (I14, segundos)",
-            ["Alternativa", "Primera consulta (en frío)", "Mediana de las demás (en caliente)"],
+            [
+                "Alternativa",
+                "En frío: abrir el paquete y responder",
+                "En caliente: mediana con el paquete abierto",
+            ],
             queries,
             numeric=frozenset({1, 2}),
         ),
