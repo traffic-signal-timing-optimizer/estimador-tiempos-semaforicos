@@ -43,6 +43,7 @@ def _observations(purpose: str = "ajuste") -> CalibrationObservations:
         case_version="1.0.0",
         origin="synthetic_truth",
         purpose=purpose,  # type: ignore[arg-type]
+        volume_units={"L7-L2": ["M01"]},
         periods=[
             CalibrationPeriod(
                 period_id="P1",
@@ -56,7 +57,7 @@ def _observations(purpose: str = "ajuste") -> CalibrationObservations:
                         composition={"passenger": 1.0, "motorcycle": 0.0, "bus": 0.0, "truck": 0.0},
                     ),
                 ],
-                volumes={"M01": 50, "M02": 0},
+                volumes={"L7-L2": 50},
                 queues={"L7": 8.0},
             )
         ],
@@ -220,15 +221,11 @@ def test_observations_use_only_the_days_of_their_group(tmp_path: Path) -> None:
     assert [p.period_id for p in built.periods] == ["V01-0730"]
     period = built.periods[0]
     assert period.queues == {"L7": 8.0}
-    assert period.volumes["M01"] == 12 * 4  # 12 por clase en un par de un carril
-    assert (
-        period.volumes["M02"]
-        + period.volumes["M03"]
-        + period.volumes["M04"]
-        + period.volumes["M05"]
-        == 48
-    )
-    assert "M10" not in period.volumes
+    assert period.volumes["L7-L2"] == 12 * 4  # el par, como lo cuenta el software
+    assert period.volumes["L7-L8"] == 12 * 4  # aunque se reparta en 4 carriles
+    assert len(period.volumes) == 11
+    assert built.volume_units["L7-L8"] == ["M02", "M03", "M04", "M05"]
+    assert "M10" not in {m for members in built.volume_units.values() for m in members}
     held = build_observations(
         workspace,
         case,

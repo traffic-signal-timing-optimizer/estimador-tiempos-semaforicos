@@ -54,6 +54,7 @@ from semaforo.dominio.calibration import (
 )
 from semaforo.dominio.case import Case, canonical_sha256
 from semaforo.dominio.errors import DomainError, ErrorCode
+from semaforo.dominio.field_count import FieldCount, count_pairs
 from semaforo.dominio.protocol import Protocol, parse_protocol
 from semaforo.dominio.scenario import Scenario, parse_scenario
 from semaforo.dominio.timing import Timing, reconstruct
@@ -84,6 +85,7 @@ __all__ = [
     "build_observations",
     "candidate_result",
     "load_setup",
+    "pair_units",
     "period_scenario",
     "read_observations",
     "run_calibration",
@@ -466,9 +468,10 @@ def candidate_result(
         ]
         if not good:
             continue
-        for movement in period.volumes:
-            sim_volumes[period.period_id, movement] = fmean(
-                o.volumes.get(movement, 0) for o in good
+        for unit in period.volumes:
+            members = observations.volume_units[unit]
+            sim_volumes[period.period_id, unit] = fmean(
+                sum(o.volumes.get(movement, 0) for movement in members) for o in good
             )
         for line in period.queues:
             values_q = [o.queues.get(line) for o in good]
@@ -606,6 +609,7 @@ def build_observations(  # noqa: PLR0913  (cada fuente va por nombre)
         raise DomainError(
             ErrorCode.INPUT_SCHEMA, f"no hay periodos completos de días de {purpose}", "periods"
         )
+    units = pair_units(case, field_count)
     _, spans = read_inventory_spans(inventory_folder)
     entry_lines = {line.id for line in field_count.lines if line.kind == "entry"}
     queue_bytes, cycles = read_queue_cycles(queue_csv, entry_lines)
@@ -630,7 +634,10 @@ def build_observations(  # noqa: PLR0913  (cada fuente va por nombre)
                 )
                 for m in p["movements"]
             ],
-            volumes={m: c for (obs, m), c in sorted(totals.items()) if obs == p["observation_id"]},
+            volumes={
+                unit: sum(totals.get((p["observation_id"], m), 0) for m in members)
+                for unit, members in units.items()
+            },
             queues={
                 line: q for (obs, line), q in aggregate.means.items() if obs == p["observation_id"]
             },
@@ -642,6 +649,7 @@ def build_observations(  # noqa: PLR0913  (cada fuente va por nombre)
         case_version=case.case_version,
         origin="field",
         purpose=purpose,
+        volume_units=units,
         periods=periods,
         sources={
             "counts_manifest_sha256": sha256_file(counts_folder / MANIFEST_FILE),
@@ -657,6 +665,11 @@ def build_observations(  # noqa: PLR0913  (cada fuente va por nombre)
 
 
 # --- ayudas --------------------------------------------------------------------------------------
+
+
+def pair_units(case: Case, field_count: FieldCount) -> dict[str, list[str]]:
+    """Las unidades de comparación de volumen: cada par de líneas y sus movimientos."""
+    return {f"{p.entry}-{p.exit}": list(p.movements) for p in count_pairs(case, field_count)}
 
 
 def _read_journal(

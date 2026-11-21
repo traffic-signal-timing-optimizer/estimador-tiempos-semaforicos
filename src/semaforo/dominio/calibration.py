@@ -306,7 +306,10 @@ class DemandFlow(FrozenModel):
 
 
 class CalibrationPeriod(FrozenModel):
-    """Un periodo observado: su demanda, los vehículos que cruzaron y la cola al fin del rojo."""
+    """Un periodo observado: su demanda, los vehículos que cruzaron y la cola al fin del rojo.
+
+    ``volumes`` va por **unidad de comparación** (ver ``CalibrationObservations.volume_units``).
+    """
 
     period_id: Identifier
     day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -329,5 +332,8 @@ class CalibrationObservations(FrozenModel):
     case_version: Version
     origin: Literal["field", "synthetic_truth"]
     purpose: Literal["ajuste", "comprobacion"]
+    volume_units: dict[str, list[Identifier]] = Field(min_length=1)
+    """Qué movimientos suma cada unidad. En campo, el par de líneas: es lo que mide el software;
+    el reparto entre carriles lo hace la herramienta y no es un dato medido (hallazgo de F3)."""
     periods: list[CalibrationPeriod] = Field(min_length=1)
     sources: dict[str, str]

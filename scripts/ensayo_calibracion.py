@@ -26,13 +26,16 @@ from pathlib import Path
 from statistics import fmean
 
 from semaforo.app.calibration_commands import (
+    candidate_result,
     load_setup,
+    pair_units,
     period_scenario,
     read_observations,
     run_calibration,
     simulate_period,
 )
 from semaforo.caso.calibration_file import read_calibration
+from semaforo.caso.field_count_file import read_case_field_count
 from semaforo.dominio.calibration import CalibrationObservations, CalibrationPeriod, DemandFlow
 from semaforo.simulacion.calibration_types import apply_candidate
 from semaforo.simulacion.runner import find_sumo
@@ -80,6 +83,7 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         case_version=setup.case.case_version,
         origin="synthetic_truth",
         purpose="ajuste",
+        volume_units={"pendiente": ["M01"]},
         periods=[
             CalibrationPeriod(
                 period_id=period_id,
@@ -102,6 +106,10 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         sources={"ensayo": "verdad conocida de DEV23 F3; demanda de ESC-SINT-001"},
     )
     truth_types = apply_candidate(setup.base_types, TRUTH)
+    field_count = read_case_field_count(CASE)
+    if field_count is None:
+        sys.exit("el caso no tiene conteo de campo")
+    units = pair_units(setup.case, field_count)
     periods: list[CalibrationPeriod] = []
     started = time.perf_counter()
     for period in draft.periods:
@@ -113,8 +121,10 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         good = [o for o in outcomes if o.status == "succeeded"]
         if not good:
             sys.exit(f"la verdad no se pudo simular en {period.period_id}: {outcomes[0].reason}")
-        counted = {m for m in good[0].volumes if m not in {"M10", "M18", "M19"}}
-        volumes = {m: round(fmean(o.volumes[m] for o in good)) for m in sorted(counted)}
+        volumes = {
+            unit: round(fmean(sum(o.volumes[m] for m in members) for o in good))
+            for unit, members in units.items()
+        }
         queues = {
             line: fmean(v for o in good if (v := o.queues.get(line)) is not None)
             for line in good[0].queues
@@ -123,7 +133,7 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         periods.append(period.model_copy(update={"volumes": volumes, "queues": queues}))
         print(f"verdad {period.period_id}: {len(good)} semillas, colas {queues}", flush=True)
     truth_s = time.perf_counter() - started
-    observations = draft.model_copy(update={"periods": periods})
+    observations = draft.model_copy(update={"periods": periods, "volume_units": units})
     path = workspace / "observaciones_verdad.json"
     path.write_text(observations.model_dump_json(indent=2) + "\n", encoding="utf-8")
     read_observations(path)
@@ -154,6 +164,22 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
             total += ((values[f"{vclass}.{attribute}"] - true) / span) ** 2
         return total**0.5
 
+    # Piso de ruido: la verdad, simulada con las semillas de la calibración, frente a lo observado
+    # (que salió de otras semillas). Ningún candidato debería quedar muy por debajo de este piso:
+    # si queda, la calibración está ajustando el azar de SUMO y no los parámetros.
+    floor_runs = {
+        (0, period.period_id, seed): simulate_period(
+            setup,
+            truth_types,
+            period_scenario(setup.case, observations, period),
+            config.queue_points,
+            seed,
+            sumo,
+        )
+        for period in observations.periods
+        for seed in config.sumo_seeds
+    }
+    floor = candidate_result(0, TRUTH, observations, config, floor_runs)
     initial = candidates[0]
     best = candidates.get(result.best) if result.best is not None else None
     report = {
@@ -176,6 +202,11 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
             (distance(best["values"]), best["index"])
         )
         + 1,
+        "floor": {
+            "score": floor.score,
+            "volume": floor.volume_mean_relative_error,
+            "queue": floor.queue_mean_abs_error_veh,
+        },
         "seconds": {"truth": truth_s, "calibration": calibration_s},
     }
     out = workspace / ("humo.json" if arguments.humo else "ensayo.json")
