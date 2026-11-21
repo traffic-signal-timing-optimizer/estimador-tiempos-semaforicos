@@ -6,7 +6,9 @@
   una carpeta cualquiera con las huellas en orden;
 - I1: una comparación con las huellas rehechas cuyos archivos no cuadran entre sí no se lee: un
   manifiesto «final» con un resultado de desarrollo, una fila sin su plan, una corrida que falta en
-  la traza o una diferencia sin sus filas.
+  la traza o una diferencia sin sus filas;
+- una cifra cambiada (una demora, un resumen o un veredicto) con las huellas rehechas no se lee:
+  al leer, las filas, las diferencias y los resúmenes se recalculan desde las corridas.
 """
 
 import json
@@ -153,6 +155,24 @@ def drop_rows_keep_differences(data: Json) -> None:
     data["plans"] = plans
 
 
+def lower_delay(data: Json) -> None:
+    """Una demora 10 s menor en una corrida, sin tocar lo que se deriva de ella."""
+    for run in data["runs"]:
+        delay = run["measures"].get("delay", {}).get("total")
+        if delay and delay.get("value") is not None:
+            delay["value"] -= 10.0
+            return
+
+
+def better_summary(data: Json) -> None:
+    data["summaries"][0]["mean_difference"] = -99.0
+
+
+def other_verdict(data: Json) -> None:
+    data["differences"][0]["verdict"] = "a_lower"
+    data["differences"][0]["difference"] = -50.0
+
+
 @pytest.mark.parametrize(
     ("name", "change"),
     [
@@ -163,6 +183,10 @@ def drop_rows_keep_differences(data: Json) -> None:
         (CONTENT_FILE, drop_plan),
         (TRACE_FILE, drop_traced_run),
         (CONTENT_FILE, drop_rows_keep_differences),
+        (CONTENT_FILE, lower_delay),
+        (CONTENT_FILE, better_summary),
+        (CONTENT_FILE, other_verdict),
+        (TRACE_FILE, setting(queries={})),
     ],
     ids=[
         "final-en-el-manifiesto",
@@ -172,6 +196,10 @@ def drop_rows_keep_differences(data: Json) -> None:
         "fila-sin-plan",
         "corrida-sin-traza",
         "diferencia-sin-filas",
+        "demora-cambiada",
+        "resumen-cambiado",
+        "veredicto-cambiado",
+        "traza-sin-consultas",
     ],
 )
 def test_files_that_do_not_agree_are_not_read(

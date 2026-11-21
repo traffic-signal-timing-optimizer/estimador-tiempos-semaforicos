@@ -18,11 +18,15 @@ from pydantic import Field
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import ErrorCode
 from semaforo.evaluacion.compare import (
+    TOTAL,
     AlternativePlan,
     ComparisonRow,
     Difference,
     PairedSummary,
     SeedRun,
+    comparison_rows,
+    paired_differences,
+    summarize,
 )
 from semaforo.evaluacion.errors import EvaluacionError
 from semaforo.evaluacion.experiment import ExperimentScenario, ModelAlternative
@@ -174,6 +178,8 @@ def canonical_bytes(model: FrozenModel) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
+QUERIED = frozenset({"model", "xgboost"})
+"""Las alternativas cuyo plan sale de una consulta publicada (DEV18)."""
 IDENTITY_FIELDS = (
     "experiment_id",
     "kind",
@@ -219,6 +225,45 @@ def _coherence(manifest: ComparisonManifest, content: ComparisonContent, trace: 
     return ""
 
 
+def _recomputed(content: ComparisonContent, trace: TraceFile) -> str:
+    """Lo primero que no sale igual al recalcularlo desde las corridas; vacío si todo sale igual.
+
+    Las filas, las diferencias y los resúmenes se derivan de los planes y de lo medido en cada
+    corrida. Recalcularlos al leer impide cambiar una cifra (por ejemplo, una demora) sin rehacer
+    toda la comparación con su herramienta (daño 16 de DEV20 F5). Las consultas del estimador y de
+    XGBoost deben estar en la traza (daño 15).
+    """
+    for plan in content.plans:
+        if plan.applicable and plan.alternative in QUERIED and plan.source_id not in trace.queries:
+            return f"la consulta {plan.source_id} no está en la traza"
+    if comparison_rows(content.plans, content.runs, content.seeds) != content.rows:
+        return "las filas no son las que salen de los planes y las corridas"
+    totals: list[Difference] = []
+    for summary in content.summaries:
+        found = paired_differences(
+            content.rows,
+            content.runs,
+            summary.alternative_a,
+            summary.alternative_b,
+            metric=summary.metric,
+            scope=summary.scope,
+            tolerance=content.tolerances[summary.metric],
+        )
+        if summary.scope == TOTAL:
+            totals.extend(found)
+        again = summarize(
+            found, level=content.level, replicates=content.replicates, seed=content.bootstrap_seed
+        )
+        if again != summary:
+            return (
+                f"el resumen de {summary.alternative_a} y {summary.alternative_b} "
+                f"({summary.metric}, {summary.scope}) no es el que sale de las corridas"
+            )
+    if totals != content.differences:
+        return "las diferencias no son las que salen de las corridas"
+    return ""
+
+
 def read_comparison(folder: Path) -> StoredComparison:
     """La comparación de ``folder``, después de verificar la carpeta y las huellas.
 
@@ -244,7 +289,7 @@ def read_comparison(folder: Path) -> StoredComparison:
         costs = CostReport.model_validate_json(data[COSTS_FILE])
     except ValueError as error:
         raise _error(ErrorCode.INPUT_SCHEMA, f"un archivo no es válido: {error}") from error
-    problem = _coherence(manifest, content, trace)
+    problem = _coherence(manifest, content, trace) or _recomputed(content, trace)
     if problem:
         raise _error(ErrorCode.INPUT_SCHEMA, problem)
     return StoredComparison(folder, manifest, content, trace, costs)

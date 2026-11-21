@@ -158,7 +158,7 @@ def publish_comparison(workspace: Path) -> Path:
             )
             for r in runs
         ],
-        queries={},
+        queries={"origen": ""},
     )
     data = {
         CONTENT_FILE: (content.model_dump_json(indent=2) + "\n").encode("utf-8"),

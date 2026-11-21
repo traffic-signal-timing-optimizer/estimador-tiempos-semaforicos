@@ -104,6 +104,9 @@ def measured(key: str, seed: int, delay: float) -> SeedRun:
     )
 
 
+TOLERANCES = {"delay": 2.0, "queue": 0.0, "stops": 0.0}
+
+
 def publish(workspace: Path) -> str:
     plans = [
         alternative("model", PLAN_A, "PRUEBA-01-E1-model"),
@@ -121,7 +124,9 @@ def publish(workspace: Path) -> str:
     summaries: list[PairedSummary] = []
     for first, second in PAIRS:
         for metric in METRIC_PAIR:
-            found = paired_differences(rows, runs, first, second, metric=metric, tolerance=2.0)
+            found = paired_differences(
+                rows, runs, first, second, metric=metric, tolerance=TOLERANCES[metric]
+            )
             differences += found
             summaries.append(summarize(found, level=0.95, replicates=20, seed=20))
     error = PlanErrorSummary(
@@ -144,7 +149,7 @@ def publish(workspace: Path) -> str:
         evidence_origin="synthetic",
         selection_rule="selection-1.2.0",
         seeds=SEEDS,
-        tolerances={"delay": 2.0, "queue": 0.0, "stops": 0.0},
+        tolerances=TOLERANCES,
         level=0.95,
         replicates=20,
         bootstrap_seed=20,
@@ -170,7 +175,7 @@ def publish(workspace: Path) -> str:
             )
             for r in runs
         ],
-        queries={},
+        queries={"PRUEBA-01-E1-model": ""},
     )
     costs = CostReport(
         machine={},
