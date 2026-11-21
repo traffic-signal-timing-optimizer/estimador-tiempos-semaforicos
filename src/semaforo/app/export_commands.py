@@ -35,10 +35,11 @@ from semaforo.caso.case_validation import read_case
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.estimacion.store import QUERIES, read_query
 from semaforo.evaluacion.comparison_store import COMPARISONS, read_comparison
-from semaforo.evaluacion.published_metrics import METRICS
+from semaforo.evaluacion.published_metrics import METRICS, read_run_metrics
 from semaforo.simulacion.environment import PROJECT_ROOT, process_environment
 from semaforo.simulacion.replica import ReplicaReport
 from semaforo.trazabilidad.export import ExportManifest, ExportObject, export_files, read_export
+from semaforo.trazabilidad.hashing import sha256_file
 from semaforo.trazabilidad.store import read_run, scan_files, utc_now
 
 __all__ = ["ExportKind", "Reproduction", "export_object", "reproduce_run", "verify_export"]
@@ -47,6 +48,7 @@ ExportKind = Literal["run", "query", "model", "comparison"]
 RUNS = "ejecuciones"
 CASES = "casos"
 BUNDLES = "derivados/paquetes"
+ORDER_FILE = "orden_de_ajuste.json"
 
 
 @dataclass
@@ -82,16 +84,37 @@ def _folder_files(workspace: Path, folder: Path) -> Iterable[str]:
 
 
 def _case(workspace: Path, case_id: str, package: _Package) -> None:
+    """El caso, su red y su orden de ajuste, verificados (hallazgo E1 de DEV21 F5).
+
+    La red debe tener la huella que declara el caso; el orden de ajuste se lee con su lector. Solo
+    se exporta lo que el caso usa, no cualquier archivo que haya en su carpeta.
+    """
     folder = workspace / CASES / case_id
-    if not (folder / "case.json").is_file():
+    case_path = folder / "case.json"
+    if not case_path.is_file():
         raise DomainError(ErrorCode.INPUT_SCHEMA, f"falta el caso {case_id}", "case")
-    read_case(folder / "case.json")
-    package.files.update(_folder_files(workspace, folder))
+    case = read_case(case_path)
+    base = _relative(workspace, folder)
+    package.files.add(f"{base}/case.json")
+    if case.network is not None:
+        network = folder / case.network.path
+        if not network.is_file() or sha256_file(network) != case.network.sha256:
+            raise DomainError(
+                ErrorCode.HASH_MISMATCH, "la red no es la que declara el caso", "network"
+            )
+        package.files.add(f"{base}/{case.network.path}")
+    if (folder / ORDER_FILE).is_file():
+        read_case_order(case_path)
+        package.files.add(f"{base}/{ORDER_FILE}")
 
 
 def _metrics(workspace: Path, case_id: str, run_id: str) -> Iterable[str]:
+    """Las métricas publicadas de la corrida, leídas antes con su lector (hallazgo E1)."""
     folder = workspace / METRICS / case_id / run_id
-    return _folder_files(workspace, folder) if folder.is_dir() else ()
+    if not folder.is_dir():
+        return ()
+    read_run_metrics(folder)
+    return _folder_files(workspace, folder)
 
 
 def _run(workspace: Path, run_id: str, package: _Package) -> str:

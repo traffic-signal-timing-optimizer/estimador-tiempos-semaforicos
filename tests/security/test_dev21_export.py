@@ -216,10 +216,6 @@ def published_run(tmp_path: Path, status: TerminalStatus = "succeeded") -> tuple
             exit_code=0 if error is None else 1,
             error=error,
         )
-    metrics = workspace / "derivados/metricas" / CASE_ID / manifest.run_id
-    metrics.mkdir(parents=True)
-    (metrics / "metricas.json").write_text("{}", encoding="utf-8")
-    (metrics / "manifiesto.json").write_text("{}", encoding="utf-8")
     return workspace, manifest.run_id
 
 
@@ -229,13 +225,12 @@ def test_a_run_is_exported_with_its_summary_and_says_what_was_left_out(tmp_path:
     manifest = export_object(workspace, "run", run_id, destination, clock=clock, environment={})
     assert sorted(manifest.files) == [
         f"casos/{CASE_ID}/case.json",
-        f"derivados/metricas/{CASE_ID}/{run_id}/manifiesto.json",
-        f"derivados/metricas/{CASE_ID}/{run_id}/metricas.json",
         f"ejecuciones/{run_id}/inputs/red.net.xml",
         f"ejecuciones/{run_id}/manifest.json",
     ]
     assert not any("outputs" in name for name in manifest.files)
     assert any("salidas completas de SUMO quedan fuera" in note for note in manifest.left_out)
+    assert any("no tiene métricas publicadas" in note for note in manifest.left_out)
     assert read_export(destination) == manifest
 
 
@@ -301,3 +296,36 @@ def test_cli_export_and_verify(tmp_path: Path) -> None:
     assert main(["export", "verify", "--package", str(destination), *args]) == 0
     again = ["export", "run", "--run-id", run_id, "--destination", str(destination), *args]
     assert main(again) == 5  # el destino ya existe: no se sobrescribe
+
+
+def test_unverifiable_metrics_stop_the_export(tmp_path: Path) -> None:
+    """E1 de DEV21 F5: unas métricas alteradas o inválidas no se sellan en un paquete nuevo."""
+    workspace, run_id = published_run(tmp_path)
+    metrics = workspace / "derivados/metricas" / CASE_ID / run_id
+    metrics.mkdir(parents=True)
+    (metrics / "metricas.json").write_text("{}", encoding="utf-8")
+    (metrics / "manifiesto.json").write_text("{}", encoding="utf-8")
+    destination = tmp_path / "paquete"
+    with pytest.raises(DomainError):
+        export_object(workspace, "run", run_id, destination, environment={})
+    assert not destination.exists()
+
+
+def test_an_altered_case_network_stops_the_export(tmp_path: Path) -> None:
+    """E1 de DEV21 F5: la red debe tener la huella que declara el caso."""
+    workspace, run_id = published_run(tmp_path)
+    case_path = workspace / "casos" / CASE_ID / "case.json"
+    data = json.loads(case_path.read_text(encoding="utf-8"))
+    network = case_path.parent / "red.net.xml"
+    network.write_text("<net/>", encoding="utf-8")
+    data["network"] = {"artifact_id": "red", "path": "red.net.xml", "sha256": sha256_file(network)}
+    case_path.write_text(json.dumps(data), encoding="utf-8")
+    ok = export_object(workspace, "run", run_id, tmp_path / "sano", environment={})
+    assert f"casos/{CASE_ID}/red.net.xml" in ok.files
+    (case_path.parent / "otro.txt").write_text("no es del caso", encoding="utf-8")
+    network.write_text("<net>cambio</net>", encoding="utf-8")
+    destination = tmp_path / "paquete"
+    with pytest.raises(DomainError) as caught:
+        export_object(workspace, "run", run_id, destination, environment={})
+    assert caught.value.code == ErrorCode.HASH_MISMATCH
+    assert not destination.exists()
