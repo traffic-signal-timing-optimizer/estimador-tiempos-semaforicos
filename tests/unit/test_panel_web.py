@@ -609,6 +609,7 @@ def test_practice_results_never_appear_as_the_final_evaluation(tmp_path: Path) -
     page = pages["practica"]
     assert "Esto no es la prueba final" in page
     assert "Estimador frente a Plan actual" in page
+    assert "diferencia de demora" in page and "delay" not in page
     assert "2 publicaciones; se muestra la más reciente" in page
     assert page.count("DEV20-DESARROLLO-01</span>") == 1  # una fila: la más reciente, del total
 

@@ -704,6 +704,9 @@
   const isFinal = (i) => i.tipo === 'final';
   const isPractice = (i) => i.tipo === 'development';
 
+  const METRIC_WORDS = { delay: 'demora', queue: 'cola', stops: 'detenciones' };
+  const metricName = (m) => String(m == null ? '—' : m).replace(/\b(delay|queue|stops)\b/g, (w) => METRIC_WORDS[w]);
+
   function latestPerCode(indicators) {
     const latest = {};
     for (const i of indicators) {
@@ -727,11 +730,11 @@
     const shown = all.filter((i) => latest[i.codigo || i.experimento_id] === i.experimento_id && i.alcance === 'total');
     return intro + warning
       + (repeated.length ? `<p class="cap">${esc(repeated.join(' '))}</p>` : '')
-      + '<p class="cap">Una diferencia negativa significa que la primera alternativa tiene menos que la segunda. El desglose por acceso está en el informe de cada comparación.</p>'
+      + '<p class="cap">Una diferencia negativa significa que la primera alternativa tiene menos que la segunda. Un valor «—» con todos sus pares faltantes es una alternativa que no aplica (por ejemplo, Webster cuando su ciclo no cabe en el caso). El desglose por acceso está en el informe de cada comparación.</p>'
       + table([
         ['Comparación', (i) => `<span class="id">${esc(i.codigo || i.experimento_id)}</span>`],
         ['Indicador', (i) => esc(i.indicador)],
-        ['Métrica', (i) => esc(i.metrica)],
+        ['Métrica', (i) => esc(metricName(i.metrica))],
         ['Comparación de', (i) => esc(`${word(i.alternativa_a)} frente a ${word(i.alternativa_b)}`)],
         ['Valor', (i) => num(i.valor, 3), true],
         ['Unidad', (i) => esc(i.unidad)],
