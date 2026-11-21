@@ -83,3 +83,29 @@ Otra persona, o tú en otro momento sin mirar el primer conteo, vuelve a contar 
 - qué falta.
 
 La herramienta **informa y no excluye sola**. Las exclusiones las decides tú con el reporte a la vista (D9). Además, `report data` lo muestra como página.
+
+## Paso 5: el plan del semáforo medido en el video
+
+1. En `aforos_frutales.xlsx`, hoja «Plan observado», anota cada ciclo: el código del video, el número de ciclo y el grupo de verde (la lista está a la derecha de la tabla).
+2. Anota el inicio y el fin del verde con el reloj del video, así: `00:03:15`.
+3. Mide **al menos 5 ciclos seguidos** por video.
+4. Guarda la hoja como CSV y pásamela. Yo ejecuto:
+
+   `python -m semaforo data plan --case datos/casos/caso-001/case.json --plan <plan.csv> --program datos/derivados/programas/caso-001/<programa vigente>`
+
+**Lo que obtienes:**
+- el ciclo y el verde medidos, con su promedio, mínimo y máximo;
+- la diferencia con el programa que se supone hoy (DEV03);
+- un aviso si algo sale de los límites del caso o si un video tiene menos de 5 ciclos.
+
+## Qué decido yo con valores por defecto (se pueden corregir)
+
+Mientras no haya videos, el PO pidió usar las propuestas de DEV22 y corregirlas después:
+
+- **Control:** se recuenta el 10 % de los periodos completos, con un mínimo de 2, elegidos al azar con una semilla fija (`data control`).
+- **Días:**
+  - 1 de cada 3 días va a comprobación, por separado en laborables y fines de semana.
+  - La herramienta solo lo propone (`data days-propose`). Tú lo apruebas tal cual o con un CSV corregido (`fecha;grupo`) y entonces se congela (`data days-freeze`).
+  - Ningún día puede quedar en los dos grupos: la herramienta lo rechaza.
+  - Los feriados todavía no se distinguen de los días laborables: si hay alguno, corrígelo en el CSV.
+- **Medidas de la red:** `datos/casos/caso-001/medidas_de_campo.json` tiene las medidas que diste en DEV14, todas «por confirmar»: Javier Prado 800 m y 750 m, Frutales 1,3 km. Falta saber cómo y desde dónde se midieron. `data measures` las publica junto a la diferencia con la red. La red no se cambia en DEV22.

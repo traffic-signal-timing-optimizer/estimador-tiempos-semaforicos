@@ -24,6 +24,8 @@ CASE = json.loads((ROOT / "datos/casos/caso-001/case.json").read_text(encoding="
 
 FONT = "Arial"
 GREEN_COLUMN = 6
+LEGEND_COLUMN = 9
+"""Columna de la leyenda del plan observado, a la derecha de la tabla."""
 """Columna que se calcula sola: la duración del video y el verde en segundos."""
 HEAD = Font(name=FONT, bold=True, color="FFFFFF")
 HEAD_FILL = PatternFill("solid", fgColor="1F4E78")
@@ -289,14 +291,17 @@ def plan_sheet(wb: Workbook) -> None:
         "frutales_sur": "Los Frutales (verde del lado sur)",
         "frutales_norte": "Los Frutales (verde del lado norte)",
     }
-    start = 104
-    plan.cell(row=start, column=1, value="Grupos de verde del caso:").font = BOLD
+    # La leyenda va a la derecha (columna I), no debajo: al guardar la hoja como CSV, lo de
+    # debajo se leería como filas de medidas (hallazgo de DEV22, prueba con Excel).
+    start, legend = 1, LEGEND_COLUMN
+    plan.column_dimensions[get_column_letter(legend)].width = 70
+    plan.cell(row=start, column=legend, value="Grupos de verde del caso:").font = BOLD
     for i, g in enumerate(CASE["green_groups"], start=1):
         text = f"{g['id']}: {meaning.get(g['id'], g['id'])} (entre {g['min_s']:.0f} y {g['max_s']:.0f} s)"
-        plan.cell(row=start + i, column=1, value=text).font = BODY
+        plan.cell(row=start + i, column=legend, value=text).font = BODY
     plan.cell(
         row=start + len(CASE["green_groups"]) + 2,
-        column=1,
+        column=legend,
         value=(
             "Mide al menos 5 ciclos seguidos. Para cada ciclo, anota el inicio y el fin del verde de "
             "cada grupo con el reloj del video. El verde en segundos se calcula solo."

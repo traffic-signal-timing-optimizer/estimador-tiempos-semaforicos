@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from semaforo.app.video_commands import read_inventory_spans
 from semaforo.caso.case_validation import read_case
 from semaforo.caso.field_count_file import FIELD_COUNT_FILE, read_case_field_count
 from semaforo.datos.coverage import assess_coverage, list_missing
@@ -60,6 +61,7 @@ SAFE_TEXT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 """Códigos de periodo y de fuente que se escriben en una planilla: sin nada que Excel lea como
 fórmula (``=``, ``+``, ``-``, ``@``) al principio."""
 SAFE_FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+WHO = re.compile(r"^[^\W\d_][\w .-]{0,79}$")
 
 
 @dataclass(frozen=True)
@@ -128,8 +130,14 @@ def load_counts(case_path: Path, case: Case, counts_path: Path) -> LoadedCounts:
     return loaded
 
 
-def prepare_data(
-    workspace: Path, case_path: Path, counts_path: Path, now: datetime | None = None
+def prepare_data(  # noqa: PLR0913  (las opciones de trazabilidad van por nombre)
+    workspace: Path,
+    case_path: Path,
+    counts_path: Path,
+    now: datetime | None = None,
+    *,
+    inventory_folder: Path | None = None,
+    counted_by: str | None = None,
 ) -> PrepareResult:
     """Valida, reparte y normaliza ``counts_path`` y publica el resultado.
 
@@ -138,10 +146,18 @@ def prepare_data(
         DomainError: si el caso o su conteo de campo no se pueden leer, o si un código de periodo
             o de fuente no es seguro para una planilla.
         TrazabilidadError: RUN_EXISTS si la carpeta ya existe (nunca se sobrescribe).
+
+    Con ``inventory_folder`` (un inventario publicado con ``data videos``), cada conteo debe ser
+    de un video del inventario y su periodo debe caer dentro de las horas de ese video (DEV22,
+    condición 2). ``counted_by`` dice quién contó y queda en el manifiesto.
     """
     case = read_case(case_path)
     _check_folder_name(case.case_id)
     loaded = load_counts(case_path, case, counts_path)
+    who = _counted_by(counted_by)
+    inventory = (
+        None if inventory_folder is None else _check_inventory(inventory_folder, case, loaded)
+    )
     prepared = normalize(loaded.counts, case, loaded.not_counted)
     moment = utc_now() if now is None else now
     table = _movement_csv(loaded.counts, case)
@@ -162,6 +178,8 @@ def prepare_data(
         "field_count_sha256": loaded.field_count_sha256,
         "split_rule": loaded.split_rule,
         "not_counted": list(prepared.not_counted),
+        "counted_by": who,
+        "inventory": inventory,
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     }
     files[MANIFEST_FILE] = _json(manifest)
@@ -251,6 +269,50 @@ def _published(final: Path, files: dict[str, bytes]) -> None:
             "ya existe una publicación con ese nombre o se publica otra igual: repita el comando",
             final.name,
         ) from error
+
+
+def _counted_by(text: str | None) -> str | None:
+    if text is None:
+        return None
+    value = text.strip()
+    if WHO.fullmatch(value) is None:
+        raise DomainError(
+            ErrorCode.INPUT_SCHEMA,
+            "quién contó: un nombre de hasta 80 letras, números, espacios, punto o guion, que "
+            "empiece con letra",
+            "counted_by",
+        )
+    return value
+
+
+def _check_inventory(folder: Path, case: Case, loaded: LoadedCounts) -> dict[str, object]:
+    """Cada conteo es de un video del inventario y cae dentro de sus horas."""
+    inventory_case, spans = read_inventory_spans(folder)
+    if inventory_case != case.case_id:
+        raise DomainError(ErrorCode.INPUT_SCHEMA, "el inventario es de otro caso", "inventory")
+    problems: dict[str, str] = {}
+    for row in loaded.counts.rows:
+        span = spans.get(row.source_id)
+        if span is None:
+            message = f"{row.observation_id}: el video {row.source_id} no está en el inventario"
+            problems.setdefault(row.observation_id, message)
+        elif row.start < span.start or row.end > span.end:
+            message = (
+                f"{row.observation_id}: el periodo cae fuera de las horas del video {row.source_id}"
+            )
+            problems.setdefault(row.observation_id, message)
+    if problems:
+        raise DomainError(
+            ErrorCode.INPUT_SCHEMA,
+            "los aforos no calzan con el inventario: " + "; ".join(sorted(problems.values())),
+            "source_id",
+        )
+    used = sorted({row.source_id for row in loaded.counts.rows})
+    return {
+        "folder": folder.name,
+        "manifest_sha256": sha256_file(folder / MANIFEST_FILE),
+        "videos": {video: spans[video].sha256 for video in used},
+    }
 
 
 def _field_sha(case_path: Path) -> str:

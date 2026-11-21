@@ -32,6 +32,8 @@ __all__ = [
     "InventoryRow",
     "InventoryVideo",
     "build_inventory",
+    "column_key",
+    "nfc",
     "read_inventory_rows",
 ]
 
@@ -90,14 +92,14 @@ class InventoryRow:
     quality: str | None
 
 
-def _nfc(text: str) -> str:
+def nfc(text: str) -> str:
     """El mismo texto con los acentos en una sola forma (los editores varían)."""
     return unicodedata.normalize("NFC", text)
 
 
-def _key(name: str) -> str:
+def column_key(name: str) -> str:
     """Nombre de columna comparable: hasta el primer paréntesis, en minúsculas."""
-    text = _nfc(name).split("(", 1)[0]
+    text = nfc(name).split("(", 1)[0]
     return " ".join(text.lower().split())
 
 
@@ -110,8 +112,8 @@ def read_inventory_rows(path: Path, field_count: FieldCount) -> tuple[bytes, lis
     data, records = read_records(path, MAX_INVENTORY_BYTES)
     if not records:
         raise CountImportError([CountIssue(1, None, "la planilla está vacía")], SUBJECT)
-    columns = {_key(name): index for index, name in enumerate(records[0])}
-    labels = {_key(line.label): line.id for line in field_count.lines if line.kind == "entry"}
+    columns = {column_key(name): index for index, name in enumerate(records[0])}
+    labels = {column_key(line.label): line.id for line in field_count.lines if line.kind == "entry"}
     needed = [*REQUIRED, *labels]
     absent = [name for name in needed if name not in columns]
     if absent:
@@ -123,8 +125,7 @@ def read_inventory_rows(path: Path, field_count: FieldCount) -> tuple[bytes, lis
     rows: list[InventoryRow] = []
     for number, record in enumerate(records[1:], start=2):
         values = {
-            name: (_nfc(record[i]).strip() if i < len(record) else "")
-            for name, i in columns.items()
+            name: (nfc(record[i]).strip() if i < len(record) else "") for name, i in columns.items()
         }
         if not any(values[name] for name in needed):
             continue  # fila vacía de la planilla (la duración se calcula sola y no cuenta)

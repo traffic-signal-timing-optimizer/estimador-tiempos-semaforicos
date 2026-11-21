@@ -28,8 +28,15 @@ from semaforo.dominio.field_count import count_pairs
 from semaforo.trazabilidad.fs import publish_files
 from semaforo.trazabilidad.hashing import sha256_file
 from semaforo.trazabilidad.store import TrazabilidadError, utc_now
+from semaforo.trazabilidad.verify import read_verified
 
-__all__ = ["VIDEOS_ROOT", "VideoResult", "inventory_videos"]
+__all__ = [
+    "VIDEOS_ROOT",
+    "InventorySpan",
+    "VideoResult",
+    "inventory_videos",
+    "read_inventory_spans",
+]
 
 VIDEOS_ROOT = Path("derivados") / "videos"
 PROJECT_MARKERS = (".git", "pyproject.toml")
@@ -202,3 +209,53 @@ def _inventory_data(inventory: Inventory, cycle_max_s: float) -> dict[str, objec
 
 def _json(data: object) -> bytes:
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+class _InventoryManifest(FrozenModel):
+    model_config = FrozenModel.model_config | {"extra": "ignore"}
+
+    case_id: str
+    files: dict[str, str]
+
+
+class InventorySpan(FrozenModel):
+    """Un video de un inventario publicado: su código, su huella y sus horas."""
+
+    video_id: str
+    sha256: str
+    start: datetime
+    end: datetime
+
+
+def read_inventory_spans(folder: Path) -> tuple[str, dict[str, InventorySpan]]:
+    """El caso y los videos de un inventario publicado, después de verificar sus huellas.
+
+    Raises:
+        TrazabilidadError: si la carpeta no está completa o cambió.
+        DomainError: INPUT_SCHEMA si no es un inventario.
+    """
+    manifest = read_verified(folder, MANIFEST_FILE, _InventoryManifest, lambda m: m.files)
+    expected = manifest.files.get(INVENTORY_FILE)
+    if expected is None:
+        raise DomainError(ErrorCode.INPUT_SCHEMA, "la carpeta no es un inventario", "inventory")
+    raw = (folder / INVENTORY_FILE).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise TrazabilidadError(
+            ErrorCode.HASH_MISMATCH, "un archivo fue modificado", INVENTORY_FILE
+        )
+    try:
+        videos = json.loads(raw.decode("utf-8"))["videos"]
+        spans = {
+            v["video_id"]: InventorySpan(
+                video_id=v["video_id"],
+                sha256=v["sha256"],
+                start=datetime.fromisoformat(v["start"]),
+                end=datetime.fromisoformat(v["end"]),
+            )
+            for v in videos
+        }
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError) as error:
+        raise DomainError(
+            ErrorCode.INPUT_SCHEMA, "el inventario no tiene el formato esperado", INVENTORY_FILE
+        ) from error
+    return manifest.case_id, spans
