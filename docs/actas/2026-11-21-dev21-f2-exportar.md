@@ -6,7 +6,7 @@ Escrito para: el Product Owner (qué se puede exportar y repetir) y el equipo t�
 - **Orden del PO:** la de todas las fases de DEV21 (2026-11-20).
 - **Modelo:** Opus.
 - **Rama:** `punto_de_retorno`. Sin push.
-- **Commit:** `921a745`. La corrección E1 de F5 está en `680ed0f`.
+- **Commit:** `921a745`. Las correcciones de F5 están en `680ed0f` (E1) y `2cfc700` (E2: `escenarios/`).
 - **Datos:** copias en `d:/tmp`. `datos/` no se tocó.
 
 ## 1. En pocas palabras
@@ -20,7 +20,7 @@ Escrito para: el Product Owner (qué se puede exportar y repetir) y el equipo t�
 
 | Pieza | Qué hace |
 |---|---|
-| `trazabilidad/export.py` | `export_files`:<br>- copia a una carpeta **nueva** solo lo de la **lista permitida**: `casos/`, `derivados/` y, de cada corrida, `manifest.json` e `inputs/`;<br>- escribe `exportacion.json` con las reglas, lo que quedó fuera y la huella de cada archivo.<br>`read_export` verifica el paquete: exactamente esos archivos, sin cambios y dentro de la lista. Un video se rechaza por su extensión, esté donde esté. |
+| `trazabilidad/export.py` | `export_files`:<br>- copia a una carpeta **nueva** solo lo de la **lista permitida**: `casos/`, `escenarios/` (desde F5, `2cfc700`, como decía D3), `derivados/` y, de cada corrida, `manifest.json` e `inputs/`;<br>- escribe `exportacion.json` con las reglas, lo que quedó fuera y la huella de cada archivo.<br>`read_export` verifica el paquete: exactamente esos archivos, sin cambios y dentro de la lista. Un video se rechaza por su extensión, esté donde esté. |
 | `app/export_commands.py` | Qué lleva cada objeto, leído antes con su lector oficial (lo alterado no se exporta):<br>- **corrida:** manifiesto, entradas, métricas y caso;<br>- **consulta:** la consulta, su paquete y el caso;<br>- **modelo:** el paquete y el caso;<br>- **comparación:** la comparación, sus consultas con sus paquetes, el resumen de cada corrida y el caso.<br>`reproduce_run` simula con las mismas entradas y semilla, y compara con la réplica de DEV08: primero las huellas, después las salidas dentro de la tolerancia, sin comparar horas. |
 | CLI | `export run / query / model / comparison --destination`, `export verify --package` y `reproduce --run-id`. |
 | Documento 01 | La tabla de comandos, con los nombres reales. |
