@@ -31,6 +31,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
+from semaforo.aprendizaje.active_model import active_bundle
 from semaforo.aprendizaje.bundle import BUNDLES, BundleManifest, StoredBundle, read_bundle
 from semaforo.aprendizaje.train import MANIFEST_FILE as BUNDLE_MANIFEST
 from semaforo.caso.adjust_order_file import read_case_order
@@ -59,6 +60,7 @@ from semaforo.trazabilidad.store import utc_now
 from semaforo.trazabilidad.verify import read_verified
 
 __all__ = [
+    "ACTIVE_MODEL",
     "ALGORITHMS",
     "QUERIES",
     "EstimateResult",
@@ -71,6 +73,7 @@ __all__ = [
 ]
 
 ALGORITHMS = {"median": "median", "xgboost": "xgboost_per_output"}
+ACTIVE_MODEL = "active"
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,10 @@ class EstimateResult:
     bundle_id: str
     bundle_folder: str
     keep_current: bool | None
+    model_source: str = "pedido"
+    """De dónde salió el paquete: «pedido» (una carpeta o un algoritmo), «activo» (el modelo
+    activo del caso, DEV21 F3) o «más reciente» (no había modelo activo y se usó la mediana más
+    reciente compatible)."""
 
 
 def _relative(path: Path, workspace: Path) -> str:
@@ -103,7 +110,23 @@ def _listed(folder: Path) -> BundleManifest:
     return read_verified(folder, BUNDLE_MANIFEST, BundleManifest, lambda m: m.files)
 
 
-def _bundle(workspace: Path, model: str, case: Case, order: AdjustOrder | None) -> StoredBundle:
+def _bundle(
+    workspace: Path, model: str, case: Case, order: AdjustOrder | None
+) -> tuple[StoredBundle, str]:
+    """El paquete pedido y de dónde salió (ver ``EstimateResult.model_source``).
+
+    ``active`` es el modelo activo del caso (DEV21 F3); si no hay, la mediana más reciente
+    compatible, como antes (D3 de DEV18).
+    """
+    if model == ACTIVE_MODEL:
+        stored = active_bundle(workspace, case, order)
+        if stored is not None:
+            return stored, "activo"
+        return _chosen(workspace, "median", case, order), "más reciente"
+    return _chosen(workspace, model, case, order), "pedido"
+
+
+def _chosen(workspace: Path, model: str, case: Case, order: AdjustOrder | None) -> StoredBundle:
     """El paquete pedido: una carpeta, o el más reciente compatible de un algoritmo (D3)."""
     if model not in ALGORITHMS:
         path = Path(model)
@@ -215,7 +238,7 @@ def estimate_request(  # noqa: PLR0913  (cada opción de la CLI queda a la vista
     """
     case, order = read_case(case_path), read_case_order(case_path)
     prepared = prepare(case, order)
-    stored = _bundle(workspace, model, case, order)
+    stored, source = _bundle(workspace, model, case, order)
     current = None if current_program is None else read_current_program(current_program, case)
     rule = keep_rule or KeepRule()
     result = estimate(request_data, stored, prepared, current_plan=current, keep_rule=rule)
@@ -243,4 +266,5 @@ def estimate_request(  # noqa: PLR0913  (cada opción de la CLI queda a la vista
         bundle_id=stored.bundle.manifest.model_id,
         bundle_folder=_relative(stored.folder, workspace),
         keep_current=result.keep_current,
+        model_source=source,
     )

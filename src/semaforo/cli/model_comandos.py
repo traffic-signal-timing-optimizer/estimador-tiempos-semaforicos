@@ -8,6 +8,9 @@ Solo traduce argumentos y resultados; la lógica está en ``semaforo.app.model_c
 - ``model package --dataset --training --case``: publica el paquete del modelo (borrador).
 - ``model freeze --bundle --dataset --protocol --case``: publica el paquete congelado.
 - ``model verify --bundle --case``: abre un paquete con todas sus comprobaciones.
+- ``model activate --bundle --case``: lo verifica y lo deja como modelo activo (DEV21 F3).
+- ``model rollback --case``: vuelve al modelo activo anterior, si sigue siendo compatible.
+- ``model active --case``: dice qué modelo está activo y si todavía se puede abrir.
 
 Códigos de salida: 0 hecho; 2 argumentos, archivos o demanda inválidos; 3 modelo incompatible o
 SUMO ausente; 4 fallo de una simulación; 5 algo alterado, una ruta no permitida o una carpeta que
@@ -20,11 +23,15 @@ from pathlib import Path
 
 from semaforo.app.model_commands import (
     MAX_WORKERS,
+    ActivePointer,
     BundleResult,
     SeedRecord,
+    activate_model,
     freeze_model,
     package_model,
+    rollback_model,
     select_model,
+    show_active,
     train_model,
     verify_model,
 )
@@ -102,7 +109,26 @@ def add_model_commands(
     verify = actions.add_parser("verify", help="abre un paquete con todas sus comprobaciones")
     verify.add_argument("--bundle", type=Path, required=True, help="carpeta del paquete")
     verify.add_argument("--case", type=Path, required=True, help="archivo case.json vigente")
-    return [train, select, package, freeze, verify]
+    activate = actions.add_parser(
+        "activate", help="verifica el paquete y lo deja como modelo activo (DEV21)"
+    )
+    activate.add_argument("--bundle", type=Path, required=True, help="carpeta del paquete")
+    activate.add_argument("--case", type=Path, required=True, help="archivo case.json vigente")
+    back = actions.add_parser("rollback", help="vuelve al modelo activo anterior, si es compatible")
+    back.add_argument("--case", type=Path, required=True, help="archivo case.json vigente")
+    show = actions.add_parser("active", help="qué modelo está activo y si se puede abrir")
+    show.add_argument("--case", type=Path, required=True, help="archivo case.json vigente")
+    return [train, select, package, freeze, verify, activate, back, show]
+
+
+def _pointer(pointer: ActivePointer, problem: str | None = None) -> int:
+    emit(with_exit({**pointer.model_dump(mode="json"), "problem": problem}, 0))
+    draft = " (borrador: no está congelado)" if pointer.bundle_status == "draft" else ""
+    say(f"Modelo activo: {pointer.bundle_id}{draft}")
+    say(f"Anterior: {pointer.previous_bundle_folder or 'ninguno'}")
+    if problem is not None:
+        say(f"Aviso: el paquete activo ya no se puede abrir ({problem})")
+    return 0
 
 
 def _bundle(result: BundleResult, workspace: Path) -> int:
@@ -115,6 +141,24 @@ def _bundle(result: BundleResult, workspace: Path) -> int:
 def _progress(record: SeedRecord, done: int, total: int) -> None:
     delay = "sin cifra" if record.mean_delay_s is None else f"{record.mean_delay_s:.1f} s"
     say(f"[{done}/{total}] {record.scenario_id} {record.plan_key} {record.seed}: {delay}")
+
+
+ACTIVE_ACTIONS = frozenset({"activate", "rollback", "active"})
+
+
+def _active(arguments: argparse.Namespace, workspace: Path) -> int:
+    """``activate``, ``rollback`` y ``active``: el modelo activo del caso (DEV21 F3)."""
+    case = Path(arguments.case)
+    if arguments.action == "activate":
+        return _pointer(activate_model(workspace, Path(arguments.bundle), case))
+    if arguments.action == "rollback":
+        return _pointer(rollback_model(workspace, case))
+    pointer, problem = show_active(workspace, case)
+    if pointer is None:
+        emit(with_exit({"active": None}, 0))
+        say("No hay modelo activo para este caso")
+        return 0
+    return _pointer(pointer, problem)
 
 
 def run_model(arguments: argparse.Namespace, workspace: Path) -> int:
@@ -160,4 +204,6 @@ def run_model(arguments: argparse.Namespace, workspace: Path) -> int:
             ),
             workspace,
         )
+    if action in ACTIVE_ACTIONS:
+        return _active(arguments, workspace)
     return _bundle(verify_model(workspace, Path(arguments.bundle), Path(arguments.case)), workspace)

@@ -24,6 +24,13 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from semaforo.app.doctor_probe import memory_bytes
+from semaforo.aprendizaje.active_model import (
+    ActivePointer,
+    activate,
+    active_bundle,
+    read_active,
+    rollback,
+)
 from semaforo.aprendizaje.boosting import (
     XGBoostConfig,
     publish_xgboost,
@@ -82,9 +89,12 @@ __all__ = [
     "SelectResult",
     "SelectionConfig",
     "TrainResult",
+    "activate_model",
     "freeze_model",
     "package_model",
+    "rollback_model",
     "select_model",
+    "show_active",
     "train_model",
     "verify_model",
 ]
@@ -499,3 +509,38 @@ def verify_model(workspace: Path, bundle_folder: Path, case_path: Path) -> Bundl
     """
     stored = read_bundle(bundle_folder, read_case(case_path), read_case_order(case_path))
     return _bundle_result(stored, "valid", workspace)
+
+
+# --- modelo activo y vuelta atrás (DEV21 F3) ------------------------------------------------------
+
+
+def activate_model(workspace: Path, bundle_folder: Path, case_path: Path) -> ActivePointer:
+    """Activa el paquete después de verificarlo contra el caso vigente (D5 de DEV21 F0).
+
+    Raises:
+        DomainError: lo que lanza ``activate`` (ruta, huellas, compatibilidad); el puntero no
+            cambia.
+    """
+    return activate(workspace, bundle_folder, read_case(case_path), read_case_order(case_path))
+
+
+def rollback_model(workspace: Path, case_path: Path) -> ActivePointer:
+    """Vuelve al modelo anterior, si sigue siendo compatible (QA31).
+
+    Raises:
+        DomainError: lo que lanza ``rollback``; el puntero no cambia.
+    """
+    return rollback(workspace, read_case(case_path), read_case_order(case_path))
+
+
+def show_active(workspace: Path, case_path: Path) -> tuple[ActivePointer | None, str | None]:
+    """El puntero del caso y, si su paquete ya no se puede abrir, por qué (sin lanzar)."""
+    case = read_case(case_path)
+    pointer = read_active(workspace, case)
+    if pointer is None:
+        return None, None
+    try:
+        active_bundle(workspace, case, read_case_order(case_path))
+    except DomainError as error:
+        return pointer, f"{error.code.value}: {error.message}"
+    return pointer, None

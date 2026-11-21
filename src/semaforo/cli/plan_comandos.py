@@ -17,7 +17,7 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
-from semaforo.app.plan_commands import ALGORITHMS, KeepRule, estimate_plan
+from semaforo.app.plan_commands import ACTIVE_MODEL, ALGORITHMS, KeepRule, estimate_plan
 from semaforo.cli.salida import emit, say
 
 __all__ = ["add_plan_commands", "run_plan"]
@@ -48,11 +48,12 @@ def add_plan_commands(
     estimate.add_argument("--case", type=Path, required=True, help="archivo case.json vigente")
     estimate.add_argument(
         "--model",
-        default="median",
+        default=ACTIVE_MODEL,
         help=(
-            "carpeta del paquete, o "
+            "carpeta del paquete; "
             + " / ".join(ALGORITHMS)
-            + " para el más reciente compatible (por defecto, median)"
+            + " para el más reciente compatible; o active (por defecto): el modelo activo del "
+            "caso y, si no hay, la mediana más reciente compatible"
         ),
     )
     estimate.add_argument(
@@ -93,6 +94,8 @@ def run_plan(arguments: argparse.Namespace, workspace: Path) -> int:
     response = result.response
     emit(response.model_dump_json(indent=2))
     say(f"Consulta {response.request_id}: {response.status} (modelo {result.bundle_id})")
+    if result.model_source == "más reciente":
+        say("No hay modelo activo: se usó la mediana más reciente compatible")
     if response.plan is not None:
         greens = ", ".join(f"{k} {v:g} s" for k, v in response.plan.greens_s.items())
         say(f"Ciclo {response.plan.cycle_s:g} s; verdes: {greens}")
