@@ -29,6 +29,7 @@ from semaforo.app.html_page import (
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import ErrorCode
 from semaforo.evaluacion.compare import TOTAL, UNITS, PairedSummary
+from semaforo.evaluacion.comparison_store import COMPARISONS
 from semaforo.evaluacion.errors import EvaluacionError
 from semaforo.trazabilidad.fs import publish_files
 from semaforo.trazabilidad.hashing import sha256_bytes
@@ -343,19 +344,26 @@ def report_comparison(
     """Publica el informe de la comparación de ``comparison``.
 
     Raises:
-        TrazabilidadError o EvaluacionError: lo de ``read_comparison``; RUN_EXISTS si la carpeta
+        TrazabilidadError o EvaluacionError: lo de ``read_comparison``; PATH_NOT_ALLOWED si la
+            comparación no está publicada en ``derivados/comparaciones``; RUN_EXISTS si la carpeta
             de destino ya existe.
     """
+    published = (workspace / COMPARISONS).resolve()
+    if not comparison.resolve().is_relative_to(published):
+        # Hallazgo S2 de DEV20 F5: el informe es de una comparación publicada, no de una carpeta
+        # cualquiera con las huellas en orden.
+        raise EvaluacionError(
+            ErrorCode.PATH_NOT_ALLOWED,
+            f"la comparación debe estar publicada en {COMPARISONS}",
+            "comparison",
+        )
     stored = read_comparison(comparison)
     case_id = stored.manifest.case_id
     if SAFE_FOLDER.fullmatch(case_id) is None:
         raise EvaluacionError(ErrorCode.PATH_NOT_ALLOWED, "el caso no sirve como nombre de carpeta")
     moment = (utc_now() if now is None else now).astimezone(UTC)
     html = render_comparison(stored, moment).encode("utf-8")
-    try:
-        relative = comparison.resolve().relative_to(workspace.resolve()).as_posix()
-    except ValueError:
-        relative = comparison.as_posix()
+    relative = comparison.resolve().relative_to(workspace.resolve()).as_posix()
     manifest = ReportManifest(
         created_at=moment,
         case_id=case_id,

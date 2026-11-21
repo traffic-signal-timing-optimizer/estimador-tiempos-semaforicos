@@ -14,24 +14,21 @@
 """
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from comparison_tools import (
+    NOW,
+    SEEDS,
+    measured,
+    publish_comparison,
+)
 from search_tools import protocol
 from semaforo.app import evaluate_commands
 from semaforo.app.evaluate_commands import (
     CONTENT_FILE,
-    COSTS_FILE,
-    MANIFEST_FILE,
-    TRACE_FILE,
-    ComparisonContent,
-    ComparisonManifest,
-    CostReport,
-    StageCost,
-    TraceFile,
     canonical_bytes,
     prepare_experiment,
     read_comparison,
@@ -43,26 +40,13 @@ from semaforo.dominio.split import Assignment, Split
 from semaforo.evaluacion import compare_runs
 from semaforo.evaluacion.compare import (
     TOTAL,
-    AlternativePlan,
     Measure,
-    SeedRun,
-    comparison_rows,
     failed_seed_run,
-    paired_differences,
-    summarize,
 )
 from semaforo.evaluacion.compare_runs import PlannedRun, RunRecord, RunSetup, simulate_plans
 from semaforo.evaluacion.errors import EvaluacionError
 from semaforo.evaluacion.experiment import ExperimentSpec, check_roles, read_experiment
-from semaforo.evaluacion.plan_error import PlanErrorSummary
 from semaforo.simulacion.prepare import canonical_json_sha256
-from semaforo.trazabilidad.fs import publish_files
-from semaforo.trazabilidad.hashing import sha256_bytes
-
-NOW = datetime(2026, 11, 20, 12, 0, 0, tzinfo=UTC)
-SEEDS = [4001, 4002]
-ROUTES = "a" * 64
-NETWORK = "b" * 64
 
 
 def spec_data(**changes: object) -> dict[str, Any]:
@@ -312,23 +296,6 @@ def test_a_final_comparison_needs_a_frozen_protocol(tmp_path: Path) -> None:
 # --- la bitácora ---------------------------------------------------------------------------------
 
 
-def measured(scenario_id: str, key: str, seed: int, delay: float = 30.0) -> SeedRun:
-    return SeedRun(
-        scenario_id=scenario_id,
-        plan_key=key,
-        seed=seed,
-        run_id=f"run-{key}-{seed}",
-        run_status="succeeded",
-        routes_sha256=ROUTES,
-        network_sha256=NETWORK,
-        requested=10,
-        finished=10,
-        unfinished=0,
-        not_inserted=0,
-        measures={"delay": {TOTAL: Measure(status="complete", value=delay)}},
-    )
-
-
 @pytest.fixture
 def fake_sumo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str, int]]:
     """Sin SUMO: el programa es una carpeta por plan y cada corrida se anota en la lista."""
@@ -435,109 +402,6 @@ def test_two_plans_with_the_same_key_are_rejected(tmp_path: Path, fake_sumo: lis
 
 # --- lo publicado y el informe (QA30) ------------------------------------------------------------
 
-INJECTED = '<script>alert("x")</script>'
-
-
-def alternative(name: str, key: str | None, reason: str | None = None) -> AlternativePlan:
-    return AlternativePlan.model_validate(
-        {
-            "scenario_id": "E1",
-            "family_id": "F1",
-            "alternative": name,
-            "applicable": key is not None,
-            "reason": reason,
-            "plan_key": key,
-            "plan_s": None if key is None else {"s1": 30.0, "s2": 90.0},
-            "source_id": "origen",
-        }
-    )
-
-
-def publish_comparison(workspace: Path) -> Path:
-    plans = [
-        alternative("model", "p-a"),
-        alternative("current_plan", "p-b"),
-        alternative("webster", None, f"el ciclo no cabe {INJECTED}"),
-    ]
-    runs = [measured("E1", "p-a", s, 30.0) for s in SEEDS] + [
-        measured("E1", "p-b", SEEDS[0], 35.0),
-        failed_seed_run("E1", "p-b", SEEDS[1], run_id=None, run_status="failed", reason="x"),
-    ]
-    rows = comparison_rows(plans, runs, SEEDS)
-    found = paired_differences(rows, runs, "model", "current_plan", metric="delay", tolerance=2.0)
-    summary = summarize(found, level=0.95, replicates=50, seed=20)
-    empty = PlanErrorSummary(
-        pairs=1,
-        evaluated=0,
-        missing_prediction=0,
-        missing_reference=1,
-        cycle_mae_s=None,
-        green_mae_s={},
-    )
-    content = ComparisonContent(
-        experiment_id="PRUEBA-01",
-        kind="development",
-        description=f"descripción {INJECTED}",
-        experiment_sha256="d" * 64,
-        protocol_id="P",
-        protocol_sha256="e" * 64,
-        case_id="demo",
-        case_version="1.0.0",
-        evidence_origin="synthetic",
-        selection_rule="selection-1.2.0",
-        seeds=SEEDS,
-        tolerances={"delay": 2.0, "queue": 0.0, "stops": 0.0},
-        level=0.95,
-        replicates=50,
-        bootstrap_seed=20,
-        scenarios=[],
-        notes=["El estimador es la mediana: prueba"],
-        plans=plans,
-        rows=rows,
-        runs=runs,
-        differences=found,
-        summaries=[summary],
-        plan_error={"model": {"before": empty, "after": empty}},
-    )
-    costs = CostReport(
-        machine={"cpu": "prueba"},
-        initial=[
-            StageCost(alternative="model", simulations=5, wall_s=1.0, estimated=False, note="i"),
-            StageCost(alternative="search", simulations=7, wall_s=21.0, estimated=True, note="b"),
-        ],
-        queries=[],
-        query_cold_s={"model": 0.5},
-        query_warm_median_s={"model": 0.01},
-        evaluation=[
-            StageCost(alternative="model", simulations=2, wall_s=3.0, estimated=False, note="e")
-        ],
-        mean_simulation_s=1.5,
-    )
-    trace = TraceFile(journal="bitacora.jsonl", runs=[], queries={})
-    data = {
-        CONTENT_FILE: (content.model_dump_json(indent=2) + "\n").encode("utf-8"),
-        TRACE_FILE: (trace.model_dump_json(indent=2) + "\n").encode("utf-8"),
-        COSTS_FILE: (costs.model_dump_json(indent=2) + "\n").encode("utf-8"),
-    }
-    manifest = ComparisonManifest(
-        created_at=NOW,
-        case_id="demo",
-        case_version="1.0.0",
-        experiment_id="PRUEBA-01",
-        kind="development",
-        content_id=sha256_bytes(data[CONTENT_FILE]),
-        protocol_id="P",
-        evidence_origin="synthetic",
-        sumo_version="1.27.1",
-        environment={},
-        files={name: sha256_bytes(raw) for name, raw in data.items()},
-    )
-    folder = workspace / "derivados/comparaciones/demo/20261120T120000Z_prueba"
-    publish_files(
-        folder, {**data, MANIFEST_FILE: manifest.model_dump_json(indent=2).encode("utf-8")}
-    )
-    return folder
-
 
 def test_a_published_comparison_is_read_back(tmp_path: Path) -> None:
     stored = read_comparison(publish_comparison(tmp_path))
@@ -595,7 +459,7 @@ def test_cli_report_of_a_missing_comparison_fails_with_its_code(tmp_path: Path) 
             "evaluate",
             "report",
             "--comparison",
-            str(tmp_path / "no-existe"),
+            str(tmp_path / "derivados/comparaciones/demo/no-existe"),
             "--workspace",
             str(tmp_path),
         ]

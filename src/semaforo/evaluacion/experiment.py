@@ -38,6 +38,7 @@ __all__ = [
 ]
 
 EXPERIMENT_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$"
+ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 SHA256 = r"^[a-f0-9]{64}$"
 MAX_SCENARIOS = 200
 MAX_SEEDS = 100
@@ -48,8 +49,10 @@ ModelAlternative = Literal["model", "xgboost"]
 class ExperimentScenario(FrozenModel):
     """Un escenario de la comparación: su archivo, su familia y su etiqueta de búsqueda."""
 
-    scenario_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-    family_id: str = Field(min_length=1, max_length=64)
+    scenario_id: str = Field(pattern=ID_PATTERN)
+    family_id: str = Field(pattern=ID_PATTERN)
+    """Con el mismo formato que el escenario: se muestra en la consola y en los mensajes, así que
+    no admite caracteres de control ni invisibles (hallazgo S1 de DEV20 F5)."""
     role: Literal["validation", "demonstration"]
     scenario_file: str
     label_folder: str | None
@@ -72,7 +75,7 @@ class ExperimentSpec(FrozenModel):
     kind: Literal["development", "final"]
     description: str = Field(min_length=1, max_length=2000)
     case_file: str
-    protocol_id: str = Field(min_length=1)
+    protocol_id: str = Field(pattern=ID_PATTERN)
     protocol_sha256: str = Field(pattern=SHA256)
     split_folder: str
     dataset_folder: str
@@ -84,7 +87,7 @@ class ExperimentSpec(FrozenModel):
     bundles: dict[ModelAlternative, str]
     trainings: dict[ModelAlternative, str]
     """El entrenamiento de cada paquete: su duración es parte del costo inicial (I14)."""
-    selection_rule: str = Field(min_length=1)
+    selection_rule: str = Field(pattern=ID_PATTERN)
     sumo_options: dict[str, float | bool]
     scenarios: list[ExperimentScenario] = Field(min_length=1, max_length=MAX_SCENARIOS)
     seeds: list[int] = Field(min_length=1, max_length=MAX_SEEDS)

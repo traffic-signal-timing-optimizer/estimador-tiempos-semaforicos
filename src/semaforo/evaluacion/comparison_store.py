@@ -174,13 +174,58 @@ def canonical_bytes(model: FrozenModel) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
+IDENTITY_FIELDS = (
+    "experiment_id",
+    "kind",
+    "case_id",
+    "case_version",
+    "protocol_id",
+    "evidence_origin",
+)
+
+
+def _coherence(manifest: ComparisonManifest, content: ComparisonContent, trace: TraceFile) -> str:
+    """Lo primero que no cuadra entre el manifiesto, el resultado y la traza; vacío si todo cuadra.
+
+    Una carpeta con las huellas rehechas puede tener archivos válidos que no cuadran entre sí:
+    un manifiesto «final» con un resultado de desarrollo, una fila sin su plan, o una corrida que
+    la traza no tiene (hallazgo I1 de DEV20 F5).
+    """
+    for name in IDENTITY_FIELDS:
+        if getattr(manifest, name) != getattr(content, name):
+            return f"el manifiesto y el resultado no dicen lo mismo en {name}"
+    plans = {(plan.scenario_id, plan.alternative) for plan in content.plans}
+    # El resultado no guarda el run_id (su huella no depende de él): se comparan las claves.
+    traced = {(r.scenario_id, r.plan_key, r.seed): r.run_status for r in trace.runs}
+    measured = {(r.scenario_id, r.plan_key, r.seed): r.run_status for r in content.runs}
+    if len(traced) != len(trace.runs) or traced != measured:
+        return "la traza y el resultado no tienen las mismas corridas"
+    rows: set[tuple[str, str, int]] = set()
+    for row in content.rows:
+        if (row.scenario_id, row.alternative) not in plans:
+            return f"una fila de {row.scenario_id} no tiene el plan de {row.alternative}"
+        if row.plan_key is not None and (row.scenario_id, row.plan_key, row.seed) not in traced:
+            return f"la fila de {row.scenario_id}, {row.alternative} y {row.seed} no tiene corrida"
+        rows.add((row.scenario_id, row.alternative, row.seed))
+    for item in content.differences:
+        if (
+            not {
+                (item.scenario_id, item.alternative_a, item.seed),
+                (item.scenario_id, item.alternative_b, item.seed),
+            }
+            <= rows
+        ):
+            return "una diferencia no tiene sus dos filas"
+    return ""
+
+
 def read_comparison(folder: Path) -> StoredComparison:
     """La comparación de ``folder``, después de verificar la carpeta y las huellas.
 
     Raises:
         TrazabilidadError: si falta algo, cambió (HASH_MISMATCH) o tiene enlaces.
-        EvaluacionError: INPUT_SCHEMA si un archivo no cumple su modelo o la huella del
-            contenido no es la del manifiesto.
+        EvaluacionError: INPUT_SCHEMA si un archivo no cumple su modelo, la huella del
+            contenido no es la del manifiesto o los archivos no cuadran entre sí.
     """
     manifest = read_verified(folder, MANIFEST_FILE, ComparisonManifest, lambda m: m.files)
     if set(manifest.files) != {CONTENT_FILE, TRACE_FILE, COSTS_FILE}:
@@ -199,4 +244,7 @@ def read_comparison(folder: Path) -> StoredComparison:
         costs = CostReport.model_validate_json(data[COSTS_FILE])
     except ValueError as error:
         raise _error(ErrorCode.INPUT_SCHEMA, f"un archivo no es válido: {error}") from error
+    problem = _coherence(manifest, content, trace)
+    if problem:
+        raise _error(ErrorCode.INPUT_SCHEMA, problem)
     return StoredComparison(folder, manifest, content, trace, costs)
