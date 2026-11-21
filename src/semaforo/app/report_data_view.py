@@ -161,6 +161,18 @@ def _coverage(summary: QualitySummary) -> Html:
             row_headers=True,
         ),
     ]
+    if summary.not_counted:  # DEV22 F1: una limitación de los datos, a la vista
+        parts.append(
+            paragraph(
+                [
+                    status("warn", "No se cuentan en campo"),
+                    " ",
+                    ", ".join(summary.not_counted),
+                    ". Son movimientos sin línea del software de conteo: no entran en la "
+                    "cobertura ni en la comparación, y no tienen datos observados.",
+                ]
+            )
+        )
     parts.append(_gaps(summary))
     return element("section", parts)
 

@@ -112,6 +112,7 @@ def assess_coverage(
     per_movement = tuple(
         _movement(movement.id, prepared.periods, (start, end), window_s, min_coverage)
         for movement in case.movements
+        if movement.id not in prepared.not_counted
     )
     covered_s = _seconds(total)
     coverage = covered_s / window_s

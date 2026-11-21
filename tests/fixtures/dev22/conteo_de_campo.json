@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "replica-dev22",
+  "case_version": "1.0.0",
+  "utc_offset": "-05:00",
+  "split_rule": "partes-iguales-derecha-primero-1.0.0",
+  "lines": [
+    {
+      "id": "L1",
+      "kind": "entry",
+      "target": "88161175#3",
+      "label": "Los Frutales de sur a norte"
+    },
+    {
+      "id": "L2",
+      "kind": "exit",
+      "target": "282567282#2",
+      "label": "Salida hacia Los Frutales norte"
+    },
+    {
+      "id": "L3",
+      "kind": "entry",
+      "target": "282567283#5",
+      "label": "Los Frutales de norte a sur"
+    },
+    {
+      "id": "L4",
+      "kind": "exit",
+      "target": "88160954#4",
+      "label": "Salida hacia Los Frutales sur"
+    },
+    {
+      "id": "L5",
+      "kind": "entry",
+      "target": "1183810724#2",
+      "label": "Javier Prado de oeste a este"
+    },
+    {
+      "id": "L6",
+      "kind": "exit",
+      "target": "282567279#1",
+      "label": "Salida hacia Javier Prado este"
+    },
+    {
+      "id": "L7",
+      "kind": "entry",
+      "target": "279893869#6",
+      "label": "Javier Prado de este a oeste"
+    },
+    {
+      "id": "L8",
+      "kind": "exit",
+      "target": "1290849747#3",
+      "label": "Salida hacia Javier Prado oeste"
+    }
+  ],
+  "not_counted": [
+    {
+      "movement_id": "M10",
+      "reason": "Calle lateral sin línea del software; el PO decidió no contarla en campo (acta DEV22 F0, sección 10, d)"
+    },
+    {
+      "movement_id": "M18",
+      "reason": "Calle lateral sin línea del software; el PO decidió no contarla en campo (acta DEV22 F0, sección 10, d)"
+    },
+    {
+      "movement_id": "M19",
+      "reason": "Calle lateral sin línea del software; el PO decidió no contarla en campo (acta DEV22 F0, sección 10, d)"
+    }
+  ],
+  "evidence": [
+    "Réplica de prueba del conteo de campo de caso-001 (DEV22 F1)"
+  ]
+}

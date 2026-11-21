@@ -32,7 +32,11 @@ __all__ = [
     "CountIssue",
     "CountRow",
     "CountsFile",
+    "delimiter_of",
+    "parse_count",
+    "parse_instant",
     "read_counts",
+    "read_records",
 ]
 
 HEADER = (
@@ -66,7 +70,7 @@ class CountIssue:
 class CountImportError(DomainError):
     """El archivo de aforos no se acepta. Lleva todos sus problemas, el primero en el mensaje."""
 
-    def __init__(self, issues: list[CountIssue]) -> None:
+    def __init__(self, issues: list[CountIssue], subject: str = "el archivo de aforos") -> None:
         if not issues:
             raise ValueError("un archivo rechazado tiene al menos un problema")
         first = issues[0]
@@ -74,7 +78,7 @@ class CountImportError(DomainError):
         extra = f" (y {len(issues) - 1} más)" if len(issues) > 1 else ""
         super().__init__(
             ErrorCode.INPUT_SCHEMA,
-            f"el archivo de aforos no es válido{where}: {first.message}{extra}",
+            f"{subject} no es válido{where}: {first.message}{extra}",
             first.field,
         )
         self.issues = tuple(issues)
@@ -111,9 +115,7 @@ def read_counts(path: Path, case: Case, max_bytes: int = MAX_COUNTS_BYTES) -> Co
         CountImportError: si el archivo no se puede leer, supera el tamaño máximo, tiene un
             encabezado distinto o alguna fila no cumple las reglas. Lleva todos los problemas.
     """
-    data = _read_bytes(path, max_bytes)
-    text = _decode(data)
-    records = list(csv.reader(io.StringIO(text, newline="")))
+    data, records = read_records(path, max_bytes)
     if not records or tuple(records[0]) != HEADER:
         found = records[0] if records else []
         raise CountImportError(
@@ -168,6 +170,37 @@ def read_counts(path: Path, case: Case, max_bytes: int = MAX_COUNTS_BYTES) -> Co
         case_id=case.case_id,
         rows=tuple(rows),
     )
+
+
+def read_records(path: Path, max_bytes: int) -> tuple[bytes, list[list[str]]]:
+    """Los bytes tal como se leyeron y las filas CSV de ``path`` (UTF-8, con o sin BOM).
+
+    El separador es la coma o, si el encabezado solo usa punto y coma, el punto y coma.
+
+    Raises:
+        CountImportError: si es un enlace o una unión, no se puede leer, supera ``max_bytes``, no
+            está en UTF-8 o no es un CSV válido.
+    """
+    data = _read_bytes(path, max_bytes)
+    text = _decode(data)
+    try:
+        records = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter_of(text)))
+    except csv.Error as error:
+        raise CountImportError(
+            [CountIssue(None, None, "el archivo no es un CSV válido")]
+        ) from error
+    return data, records
+
+
+def delimiter_of(text: str) -> str:
+    """El separador del CSV: el que más aparece en el encabezado, coma o punto y coma.
+
+    Excel con la configuración regional en español guarda el «CSV UTF-8 (delimitado por comas)»
+    con punto y coma (hallazgo de DEV22 F1). Un nombre de columna puede llevar una coma (la
+    planilla de videos tiene «medio (dron, cámara fija…)»), pero nunca tantas como separadores.
+    """
+    header = text.partition(chr(10))[0]  # la primera línea
+    return ";" if header.count(";") > header.count(",") else ","
 
 
 def _read_bytes(path: Path, max_bytes: int) -> bytes:
@@ -261,11 +294,11 @@ def _row(number: int, record: list[str], case: Case, issues: list[CountIssue]) -
                 f"la clase {values['vehicle_class']!r} no existe en el caso",
             )
         )
-    start = _instant(number, "start", values["start"], issues)
-    end = _instant(number, "end", values["end"], issues)
+    start = parse_instant(number, "start", values["start"], issues)
+    end = parse_instant(number, "end", values["end"], issues)
     if start is not None and end is not None and end <= start:
         issues.append(CountIssue(number, "end", "el fin debe ser posterior al inicio"))
-    count = _count(number, values["count"], issues)
+    count = parse_count(number, values["count"], issues)
     if len(issues) != before or start is None or end is None or count is None:
         return None
     return CountRow(
@@ -280,7 +313,8 @@ def _row(number: int, record: list[str], case: Case, issues: list[CountIssue]) -
     )
 
 
-def _instant(number: int, field: str, text: str, issues: list[CountIssue]) -> datetime | None:
+def parse_instant(number: int, field: str, text: str, issues: list[CountIssue]) -> datetime | None:
+    """La fecha ISO 8601 con zona de ``text``, o None (con el problema en ``issues``)."""
     if not text.strip():
         return None
     try:
@@ -296,7 +330,8 @@ def _instant(number: int, field: str, text: str, issues: list[CountIssue]) -> da
     return moment
 
 
-def _count(number: int, text: str, issues: list[CountIssue]) -> int | None:
+def parse_count(number: int, text: str, issues: list[CountIssue]) -> int | None:
+    """El conteo entero no negativo de ``text``, o None (con el problema en ``issues``)."""
     if not text.strip():
         return None
     if INTEGER.fullmatch(text) is None:

@@ -10,6 +10,10 @@ Para cada periodo y cada movimiento del caso:
 La matriz de cada periodo es completa: todas las combinaciones de movimiento y clase del caso. Si
 falta una, el periodo queda ``incomplete``: no tiene flujos ni composiciones, y la lista de
 faltantes dice cuáles son. Un faltante nunca se convierte en cero.
+
+Los movimientos que el caso declara **no contados en campo** (``not_counted``, del conteo de campo;
+DEV22 F1) no se esperan: no dejan el periodo incompleto ni se rellenan. El resultado los nombra,
+para que cada reporte los muestre como una limitación de los datos.
 """
 
 from collections.abc import Mapping
@@ -65,33 +69,47 @@ class PreparedCounts:
     case_id: str
     source_sha256: str
     periods: tuple[PeriodCounts, ...]
+    not_counted: tuple[str, ...] = ()
 
 
-def prepare_counts(path: Path, case: Case) -> PreparedCounts:
+def prepare_counts(
+    path: Path, case: Case, not_counted: frozenset[str] = frozenset()
+) -> PreparedCounts:
     """Lee, valida y normaliza el archivo de aforos ``path`` frente a ``case``.
 
     Raises:
         CountImportError: si el archivo no es válido (ver ``importer.read_counts``).
     """
-    return normalize(read_counts(path, case), case)
+    return normalize(read_counts(path, case), case, not_counted)
 
 
-def normalize(counts: CountsFile, case: Case) -> PreparedCounts:
-    """Periodos normalizados de un archivo ya validado."""
+def normalize(
+    counts: CountsFile, case: Case, not_counted: frozenset[str] = frozenset()
+) -> PreparedCounts:
+    """Periodos normalizados de un archivo ya validado, sin esperar los movimientos no contados."""
     windows: dict[str, list[CountRow]] = {}
     for row in counts.rows:
         windows.setdefault(row.observation_id, []).append(row)
-    periods = [_period(observation_id, rows, case) for observation_id, rows in windows.items()]
+    counted = [m.id for m in case.movements if m.id not in not_counted]
+    periods = [
+        _period(observation_id, rows, counted, case.vehicle_classes)
+        for observation_id, rows in windows.items()
+    ]
     periods.sort(key=lambda period: (period.start, period.observation_id))
     return PreparedCounts(
-        case_id=counts.case_id, source_sha256=counts.sha256, periods=tuple(periods)
+        case_id=counts.case_id,
+        source_sha256=counts.sha256,
+        periods=tuple(periods),
+        not_counted=tuple(m.id for m in case.movements if m.id in not_counted),
     )
 
 
-def _period(observation_id: str, rows: list[CountRow], case: Case) -> PeriodCounts:
+def _period(
+    observation_id: str, rows: list[CountRow], movements: list[str], classes: list[str]
+) -> PeriodCounts:
     first = rows[0]
     duration_s = (first.end - first.start).total_seconds()
-    expected = [(m.id, vclass) for m in case.movements for vclass in case.vehicle_classes]
+    expected = [(movement, vclass) for movement in movements for vclass in classes]
     counted = {(row.movement_id, row.vehicle_class): row.count for row in rows}
     missing = tuple(key for key in expected if key not in counted)
     if missing:
@@ -104,16 +122,14 @@ def _period(observation_id: str, rows: list[CountRow], case: Case) -> PeriodCoun
             movements=(),
             missing=missing,
         )
-    movements = tuple(
-        _movement(m.id, case.vehicle_classes, counted, duration_s) for m in case.movements
-    )
+    flows = tuple(_movement(movement, classes, counted, duration_s) for movement in movements)
     return PeriodCounts(
         observation_id=observation_id,
         start=first.start,
         end=first.end,
         duration_s=duration_s,
         status="complete",
-        movements=movements,
+        movements=flows,
         missing=(),
     )
 

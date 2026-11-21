@@ -33,7 +33,9 @@ from semaforo.app.simulate import run_prepared
 from semaforo.aprendizaje.bundle import read_bundle
 from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
+from semaforo.caso.field_count_file import FIELD_COUNT_FILE, read_field_count
 from semaforo.dominio.errors import DomainError, ErrorCode
+from semaforo.dominio.field_count import count_pairs
 from semaforo.estimacion.store import QUERIES, read_query
 from semaforo.evaluacion.comparison_store import COMPARISONS, read_comparison
 from semaforo.evaluacion.published_metrics import METRICS, read_run_metrics
@@ -87,7 +89,7 @@ def _folder_files(workspace: Path, folder: Path) -> Iterable[str]:
 
 
 def _case(workspace: Path, case_id: str, package: _Package) -> None:
-    """El caso, su red y su orden de ajuste, verificados (hallazgo E1 de DEV21 F5).
+    """El caso, su red, su orden de ajuste y su conteo de campo, verificados (E1 de DEV21 F5).
 
     La red debe tener la huella que declara el caso; el orden de ajuste se lee con su lector. Solo
     se exporta lo que el caso usa, no cualquier archivo que haya en su carpeta.
@@ -109,6 +111,9 @@ def _case(workspace: Path, case_id: str, package: _Package) -> None:
     if (folder / ORDER_FILE).is_file():
         read_case_order(case_path)
         package.files.add(f"{base}/{ORDER_FILE}")
+    if (folder / FIELD_COUNT_FILE).is_file():  # DEV22: las líneas del conteo de campo
+        count_pairs(case, read_field_count(folder / FIELD_COUNT_FILE))
+        package.files.add(f"{base}/{FIELD_COUNT_FILE}")
     shared = workspace / SHARED / case_id
     for name in SHARED_FILES:  # rutas y tipos: con ellos se arman entradas para otros planes
         if (shared / name).is_file():

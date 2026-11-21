@@ -110,9 +110,12 @@ def compare_files(observed_path: Path, control_path: Path, case: Case) -> Qualit
 
 
 def compare_with_control(
-    observed: CountsFile, control: CountsFile, case: Case
+    observed: CountsFile,
+    control: CountsFile,
+    case: Case,
+    not_counted: frozenset[str] = frozenset(),
 ) -> QualityComparison:
-    """Compara dos archivos ya validados frente a ``case``.
+    """Compara dos archivos ya validados frente a ``case``, sin los movimientos no contados.
 
     Raises:
         QualityError: si el control comparte alguna fuente con el conteo principal, o si un archivo
@@ -127,7 +130,12 @@ def compare_with_control(
         )
     mine = _periods(observed, "principal")
     theirs = _periods(control, "de control")
-    expected = [(m.id, vclass) for m in case.movements for vclass in case.vehicle_classes]
+    expected = [
+        (m.id, vclass)
+        for m in case.movements
+        if m.id not in not_counted
+        for vclass in case.vehicle_classes
+    ]
     windows = [
         _window(window, mine.get(window), theirs.get(window), expected)
         for window in sorted(mine.keys() | theirs.keys())

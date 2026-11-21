@@ -1,0 +1,607 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "replica-dev22",
+  "case_version": "1.0.0",
+  "origin": "field",
+  "description": "Réplica de prueba de la estructura de caso-001 para DEV22; la red declarada no se incluye. No son datos de campo.",
+  "representation_status": "unverified",
+  "network": {
+    "artifact_id": "red-r1",
+    "path": "osm.net.xml.gz",
+    "sha256": "89d4a252abfc9be14563531e21e5faa5d302fdd1bd1da973ad197bab18773644"
+  },
+  "tick_s": 1.0,
+  "cycle_s": {
+    "min": 120.0,
+    "max": 240.0
+  },
+  "vehicle_classes": [
+    "bus",
+    "motorcycle",
+    "passenger",
+    "truck"
+  ],
+  "movements": [
+    {
+      "id": "M01",
+      "approach_id": "279893869#6",
+      "incoming_lanes": [
+        "279893869#6_0"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        0
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M02",
+      "approach_id": "279893869#6",
+      "incoming_lanes": [
+        "279893869#6_0"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        1
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M03",
+      "approach_id": "279893869#6",
+      "incoming_lanes": [
+        "279893869#6_1"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        2
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M04",
+      "approach_id": "279893869#6",
+      "incoming_lanes": [
+        "279893869#6_2"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        3
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M05",
+      "approach_id": "279893869#6",
+      "incoming_lanes": [
+        "279893869#6_3"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        4
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M06",
+      "approach_id": "88161175#3",
+      "incoming_lanes": [
+        "88161175#3_0"
+      ],
+      "outgoing_edges": [
+        "282567279#1"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        5
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M07",
+      "approach_id": "88161175#3",
+      "incoming_lanes": [
+        "88161175#3_0"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        6
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M08",
+      "approach_id": "88161175#3",
+      "incoming_lanes": [
+        "88161175#3_1"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        7
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M09",
+      "approach_id": "88161175#3",
+      "incoming_lanes": [
+        "88161175#3_1"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        8
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M10",
+      "approach_id": "1436359637#0",
+      "incoming_lanes": [
+        "1436359637#0_0"
+      ],
+      "outgoing_edges": [
+        "88160954#4"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        9
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M11",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_0"
+      ],
+      "outgoing_edges": [
+        "88160954#4"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        10
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M12",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_0"
+      ],
+      "outgoing_edges": [
+        "282567279#1"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        11
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M13",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_1"
+      ],
+      "outgoing_edges": [
+        "282567279#1"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        12
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M14",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_1"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        13
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M15",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_2"
+      ],
+      "outgoing_edges": [
+        "282567279#1"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        14
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M16",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_2"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        15
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M17",
+      "approach_id": "1183810724#2",
+      "incoming_lanes": [
+        "1183810724#2_3"
+      ],
+      "outgoing_edges": [
+        "282567282#2"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        16
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M18",
+      "approach_id": "1185174556",
+      "incoming_lanes": [
+        "1185174556_0"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        17
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M19",
+      "approach_id": "563085958",
+      "incoming_lanes": [
+        "563085958_0"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        18
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M20",
+      "approach_id": "282567283#5",
+      "incoming_lanes": [
+        "282567283#5_0"
+      ],
+      "outgoing_edges": [
+        "1290849747#3"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        19
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M21",
+      "approach_id": "282567283#5",
+      "incoming_lanes": [
+        "282567283#5_0"
+      ],
+      "outgoing_edges": [
+        "88160954#4"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        20
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M22",
+      "approach_id": "282567283#5",
+      "incoming_lanes": [
+        "282567283#5_1"
+      ],
+      "outgoing_edges": [
+        "88160954#4"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        21
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    },
+    {
+      "id": "M23",
+      "approach_id": "282567283#5",
+      "incoming_lanes": [
+        "282567283#5_1"
+      ],
+      "outgoing_edges": [
+        "282567279#1"
+      ],
+      "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+      "link_indices": [
+        22
+      ],
+      "flow_domain_vph": {
+        "min": 0.0,
+        "max": 3600.0
+      }
+    }
+  ],
+  "slots": [
+    {
+      "id": "t1",
+      "kind": "variable",
+      "min_s": 30.0,
+      "max_s": 110.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "GGGGGrrrrrgGGgGggrrrrrrrrr"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "kind": "fixed",
+      "min_s": 5.0,
+      "max_s": 5.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "yyyyyrrrrrgGGgGggrrrrrrrrr"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "kind": "variable",
+      "min_s": 15.0,
+      "max_s": 60.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrrrrrrgGGGGGGrrrrrrGGG"
+        }
+      ]
+    },
+    {
+      "id": "t4",
+      "kind": "fixed",
+      "min_s": 5.0,
+      "max_s": 5.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrrrrrryyyyyyyrrrrrrGGG"
+        }
+      ]
+    },
+    {
+      "id": "t5",
+      "kind": "variable",
+      "min_s": 25.0,
+      "max_s": 70.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrGGGGrrrrrrrrrrGGGGrrr"
+        }
+      ]
+    },
+    {
+      "id": "t6",
+      "kind": "fixed",
+      "min_s": 5.0,
+      "max_s": 5.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrryyyyrrrrrrrrrrGGGGrrr"
+        }
+      ]
+    },
+    {
+      "id": "t7",
+      "kind": "variable",
+      "min_s": 5.0,
+      "max_s": 30.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrrrrrrrrrrrrrrrGGGGrrr"
+        }
+      ]
+    },
+    {
+      "id": "t8",
+      "kind": "fixed",
+      "min_s": 5.0,
+      "max_s": 5.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrrrrrrrrrrrrrrryyyyrrr"
+        }
+      ]
+    },
+    {
+      "id": "t9",
+      "kind": "fixed",
+      "min_s": 4.0,
+      "max_s": 4.0,
+      "states": [
+        {
+          "tls_id": "cluster_1024462969_11009367528_13202181401_13202181403_#15more",
+          "state": "rrrrrrrrrrrrrrrrrrrrrrrrrr"
+        }
+      ]
+    }
+  ],
+  "green_groups": [
+    {
+      "id": "jp_este_oeste",
+      "slot_ids": [
+        "t1"
+      ],
+      "min_s": 30.0,
+      "max_s": 110.0,
+      "purpose": "vehicle"
+    },
+    {
+      "id": "jp_oeste_este_recto",
+      "slot_ids": [
+        "t1",
+        "t2",
+        "t3"
+      ],
+      "min_s": 50.0,
+      "max_s": 175.0,
+      "purpose": "vehicle"
+    },
+    {
+      "id": "jp_oeste_este_flecha",
+      "slot_ids": [
+        "t3"
+      ],
+      "min_s": 15.0,
+      "max_s": 60.0,
+      "purpose": "vehicle"
+    },
+    {
+      "id": "frutales_sur",
+      "slot_ids": [
+        "t5"
+      ],
+      "min_s": 25.0,
+      "max_s": 70.0,
+      "purpose": "vehicle"
+    },
+    {
+      "id": "frutales_norte",
+      "slot_ids": [
+        "t5",
+        "t6",
+        "t7"
+      ],
+      "min_s": 35.0,
+      "max_s": 105.0,
+      "purpose": "vehicle"
+    }
+  ],
+  "boundary_policy_id": "sin-semaforos-vecinos",
+  "restrictions_evidence": [
+    "Tiempos y límites: propuesta del equipo, pendiente de revisión con el especialista de tránsito (docs/actas/2026-10-30-dev03-f0-tiempos-y-limites.md)",
+    "Dominio de flujo por movimiento provisional (0 a 3600 veh/h) hasta contar con aforos (DEV04)",
+    "Pasos peatonales no modelados (limitación aceptada, DEC03)"
+  ]
+}

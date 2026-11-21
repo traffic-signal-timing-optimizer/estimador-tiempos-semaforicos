@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import Field
+
 from semaforo.datos.coverage import Coverage, MissingEntry
 from semaforo.datos.quality import Exclusion, QualityComparison, QualityError, WindowComparison
 from semaforo.dominio.base_model import FrozenModel
@@ -112,13 +114,14 @@ class ReportInputs:
     missing: tuple[MissingEntry, ...]
     case: Case
     max_relative_error: float | None
+    not_counted: tuple[str, ...] = ()
+    """Movimientos que el caso no cuenta en campo (DEV22 F1): una limitación de los datos."""
 
 
 def build_report(inputs: ReportInputs, created_at: datetime) -> QualityReport:
     """Archivos del reporte, sin escribirlos. Función pura."""
-    comparison, coverage, case = inputs.comparison, inputs.coverage, inputs.case
-    exclusions, missing = inputs.exclusions, inputs.missing
-    max_relative_error = inputs.max_relative_error
+    comparison, case = inputs.comparison, inputs.case
+    exclusions, max_relative_error = inputs.exclusions, inputs.max_relative_error
     if SAFE_FOLDER_NAME.fullmatch(case.case_id) is None:
         raise QualityError(
             "el ID del caso solo puede llevar letras, números, punto, guion y guion bajo para "
@@ -126,7 +129,7 @@ def build_report(inputs: ReportInputs, created_at: datetime) -> QualityReport:
             "case_id",
         )
     detail = _detail_csv(comparison, exclusions)
-    summary = _summary_json(comparison, coverage, exclusions, missing, max_relative_error)
+    summary = _summary_json(inputs)
     files = {DETAIL_FILE: detail, SUMMARY_FILE: summary}
     manifest = _manifest_json(comparison, case, files, max_relative_error, created_at)
     files[MANIFEST_FILE] = manifest
@@ -238,6 +241,7 @@ class QualitySummary(FrozenModel):
     missing: list[QualityMissing]
     max_relative_error: float | None
     exclusions: list[QualityExclusion]
+    not_counted: list[str] = Field(default_factory=list[str])
 
 
 class QualityRow(FrozenModel):
@@ -471,13 +475,10 @@ def _encode(rows: list[list[str]]) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
-def _summary_json(
-    comparison: QualityComparison,
-    coverage: Coverage,
-    exclusions: Sequence[Exclusion],
-    missing: Sequence[MissingEntry],
-    max_relative_error: float | None,
-) -> bytes:
+def _summary_json(inputs: ReportInputs) -> bytes:
+    comparison, coverage = inputs.comparison, inputs.coverage
+    exclusions, missing = inputs.exclusions, inputs.missing
+    max_relative_error = inputs.max_relative_error
     statuses = {status: 0 for status in STATUS_LABELS if status != "excluded"}
     for window in comparison.windows:
         statuses[window.status] += 1
@@ -532,6 +533,8 @@ def _summary_json(
             for e in exclusions
         ],
     }
+    if inputs.not_counted:  # solo si hay: los reportes sin esta limitación no cambian
+        data["not_counted"] = list(inputs.not_counted)
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 

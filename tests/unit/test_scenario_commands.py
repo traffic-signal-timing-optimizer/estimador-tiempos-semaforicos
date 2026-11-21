@@ -217,8 +217,17 @@ def test_an_error_without_problems_gives_no_lines() -> None:
     assert issue_lines(DomainError(ErrorCode.RUN_EXISTS, "ya existe")) == []
 
 
+def test_count_file_problems_say_their_line() -> None:
+    """Desde DEV22 F1 los problemas de una planilla de aforos también se listan, con su línea."""
+    error = CountImportError(
+        [CountIssue(line=3, field="x", message="mal"), CountIssue(None, None, "vacío")]
+    )
+    assert issue_lines(error) == ["- línea 3 x: mal", "- archivo: vacío"]
+
+
 def test_problems_of_another_shape_are_left_alone() -> None:
-    error = CountImportError([CountIssue(line=3, field="x", message="mal")])
+    error = DomainError(ErrorCode.INPUT_SCHEMA, "otro", None)
+    error.issues = ("no es un problema con forma conocida",)  # type: ignore[attr-defined]
     assert issue_lines(error) == []
 
 
