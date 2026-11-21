@@ -57,6 +57,11 @@ NUMERIC_ATTRIBUTES = (
     "minGapLat",
     "maxSpeedLat",
     "lcSublane",
+    # DEV23 F1: los que ajusta la calibración. Van al final para que los tipos de antes
+    # escriban exactamente el mismo XML.
+    "tau",
+    "sigma",
+    "speedFactor",
 )
 # Clases de vehículo de SUMO que circulan por calles (sin trenes, barcos ni peatones).
 ROAD_VCLASSES = frozenset(
@@ -198,6 +203,14 @@ def type_issues(types: VehicleTypes, case: Case) -> list[CaseIssue]:
                         "TYPE-03",
                         f"{field}.attributes.{attribute}",
                         f"debe ser mayor que 0 y es {_n(value)}",
+                    )
+                )
+            elif attribute == "sigma" and value > 1:
+                issues.append(
+                    CaseIssue(
+                        "TYPE-03",
+                        f"{field}.attributes.{attribute}",
+                        f"la imperfección del conductor va de 0 a 1 y es {_n(value)}",
                     )
                 )
         if vtype.color is not None and any(

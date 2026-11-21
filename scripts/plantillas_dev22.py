@@ -25,6 +25,8 @@ CASE = json.loads((ROOT / "datos/casos/caso-001/case.json").read_text(encoding="
 FONT = "Arial"
 GREEN_COLUMN = 6
 LEGEND_COLUMN = 9
+QUEUE_COUNT_COLUMN = 5
+"""Columna de los vehículos detenidos en la hoja «Colas»: número, no texto."""
 """Columna de la leyenda del plan observado, a la derecha de la tabla."""
 """Columna que se calcula sola: la duración del video y el verde en segundos."""
 HEAD = Font(name=FONT, bold=True, color="FFFFFF")
@@ -250,6 +252,70 @@ def inventory() -> Workbook:
     return wb
 
 
+def queue_sheet(wb: Workbook) -> None:
+    """Hoja para contar la cola al terminar el rojo (DEV23 F0, D1: el desempeño es la cola)."""
+    ws = wb.create_sheet("Colas")
+    header(
+        ws,
+        1,
+        [
+            "video_id",
+            "ciclo n.º",
+            "línea de entrada",
+            "fin del rojo (hh:mm:ss del video)",
+            "vehículos detenidos",
+            "la cola sale de la imagen",
+            "notas",
+        ],
+        [10, 10, 16, 22, 12, 16, 40],
+    )
+    lines = DataValidation(type="list", formula1='"L1,L3,L5,L7"', allow_blank=True)
+    seen = DataValidation(type="list", formula1='"sí,no"', allow_blank=True)
+    count = DataValidation(
+        type="whole", operator="greaterThanOrEqual", formula1="0", allow_blank=True
+    )
+    for dv in (lines, seen, count):
+        ws.add_data_validation(dv)
+    for r in range(2, 202):
+        for c in range(1, 8):
+            cell = ws.cell(row=r, column=c)
+            cell.border, cell.font, cell.fill = BOX, BODY, INPUT_FILL
+            if c != QUEUE_COUNT_COLUMN:
+                cell.number_format = "@"
+        lines.add(ws.cell(row=r, column=3))
+        count.add(ws.cell(row=r, column=QUEUE_COUNT_COLUMN))
+        seen.add(ws.cell(row=r, column=6))
+    legend = LEGEND_COLUMN
+    ws.column_dimensions[get_column_letter(legend)].width = 80
+    notes = [
+        ("Cómo contar la cola (DEV23):", BOLD),
+        (
+            "En el instante en que termina el rojo de un acceso (empieza su verde), cuenta los "
+            "vehículos detenidos en ese acceso, en todos sus carriles.",
+            BODY,
+        ),
+        ("Detenido: quieto o casi quieto, esperando el verde.", BODY),
+        (
+            "Si la cola sigue más allá de lo que se ve en la imagen, escribe «sí» en la columna F: "
+            "ese ciclo no entra al promedio, porque la cola real es mayor.",
+            BODY,
+        ),
+        ("Líneas de entrada:", BOLD),
+        ("L7: Javier Prado de este a oeste", BODY),
+        ("L5: Javier Prado de oeste a este", BODY),
+        ("L3: Los Frutales de norte a sur", BODY),
+        ("L1: Los Frutales de sur a norte", BODY),
+        (
+            "Basta con algunos ciclos por acceso y periodo, por ejemplo 3. La hora va con el reloj "
+            "del video; la herramienta la pasa a hora de Lima con el inventario.",
+            EXAMPLE_FONT,
+        ),
+    ]
+    for row, (text, font) in enumerate(notes, start=1):
+        cell = ws.cell(row=row, column=legend, value=text)
+        cell.font, cell.alignment = font, WRAP
+
+
 def plan_sheet(wb: Workbook) -> None:
     """Hoja para anotar los verdes observados en el video."""
     plan = wb.create_sheet("Plan observado")
@@ -409,6 +475,10 @@ def counts() -> Workbook:  # noqa: PLR0912, PLR0915  (un libro de ocho hojas, en
             ("• Movimientos: los 23 movimientos del caso, con su par de líneas.", BODY),
             ("• Clases: las 4 clases del software y su nombre en el caso.", BODY),
             ("• Plan observado: para anotar los verdes del semáforo medidos en el video.", BODY),
+            (
+                "• Colas: los vehículos detenidos al terminar el rojo, en algunos ciclos (DEV23).",
+                BODY,
+            ),
             (
                 "• Resumen: totales por par y cómo quedará el reparto por carril. Se calcula solo.",
                 BODY,
@@ -627,6 +697,7 @@ def counts() -> Workbook:  # noqa: PLR0912, PLR0915  (un libro de ocho hojas, en
     ).font = EXAMPLE_FONT
 
     plan_sheet(wb)
+    queue_sheet(wb)
 
     res = wb.create_sheet("Resumen")
     res.cell(row=1, column=1, value="1. Totales por par de líneas").font = BOLD

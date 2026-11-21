@@ -178,7 +178,18 @@ def test_the_admitted_numeric_attributes_are_those_of_f0_and_of_the_sublane_mode
         "minGapLat",
         "maxSpeedLat",
         "lcSublane",
+        "tau",
+        "sigma",
+        "speedFactor",
     )
+
+
+def test_sigma_above_one_is_rejected() -> None:
+    data = copy.deepcopy(TYPES)
+    data["types"]["car"]["attributes"]["sigma"] = 1.2
+    assert rules(type_issues(types(data), the_case())) == [
+        ("TYPE-03", "types.car.attributes.sigma")
+    ]
 
 
 def test_the_optional_type_attributes_are_accepted() -> None:
@@ -187,7 +198,7 @@ def test_the_optional_type_attributes_are_accepted() -> None:
             "types": {
                 "car": {
                     "vclass": "motorcycle",
-                    "attributes": dict.fromkeys(NUMERIC_ATTRIBUTES, 1.5),
+                    "attributes": dict.fromkeys(NUMERIC_ATTRIBUTES, 1.5) | {"sigma": 0.5},
                     "lat_alignment": "arbitrary",
                     "gui_shape": "passenger/van",
                     "color": "255,0,10",
@@ -228,9 +239,9 @@ def test_a_class_that_is_not_a_street_vehicle_is_rejected(vclass: str) -> None:
 
 def test_an_attribute_outside_the_list_is_rejected() -> None:
     data = copy.deepcopy(TYPES)
-    data["types"]["car"]["attributes"]["sigma"] = 0.5
+    data["types"]["car"]["attributes"]["jmCrossingGap"] = 0.5
     issues = type_issues(types(data), the_case())
-    assert rules(issues) == [("TYPE-03", "types.car.attributes.sigma")]
+    assert rules(issues) == [("TYPE-03", "types.car.attributes.jmCrossingGap")]
     assert "length" in issues[0].message
 
 

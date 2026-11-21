@@ -65,6 +65,7 @@ from semaforo.app.scenario_commands import MAX_SEED, generate_scenario_set
 from semaforo.app.simulate import RunReport, run_prepared
 from semaforo.app.split_commands import create_split_set, validate_split_set
 from semaforo.cli.bd_comandos import add_database_commands, run_database
+from semaforo.cli.calibrate_comandos import add_calibrate_commands, run_calibrate
 from semaforo.cli.data_comandos import add_data_commands, run_data
 from semaforo.cli.doctor import configure_doctor, run_doctor, summary
 from semaforo.cli.evaluate_comandos import add_evaluate_commands, run_evaluate
@@ -268,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
         *add_evaluate_commands(groups.add_parser),
         *add_export_commands(groups.add_parser),
         *add_data_commands(groups.add_parser),
+        *add_calibrate_commands(groups.add_parser),
     ):
         command.add_argument(
             "--workspace",
@@ -451,6 +453,7 @@ COMMAND_GROUPS = {
     "export": run_export,
     "reproduce": run_reproduce,
     "data": run_data,
+    "calibrate": run_calibrate,
 }
 
 
