@@ -369,7 +369,7 @@ Todas las pruebas se corren desde la carpeta raíz del proyecto.
 | **T10. Pruebas rápidas** | `.venv\Scripts\pytest.exe -q -m "not bd and not sumo"` | `5080 passed, 1 skipped` (tarda unos 3 minutos; probado el 2026-11-07), sin `FAILED` |
 | **T11. Pruebas de la base** | `.venv\Scripts\pytest.exe -q -m bd` | Termina sin fallas. Requiere la sección 5 completa |
 | **T12. Pruebas con SUMO** | `.venv\Scripts\pytest.exe -q -m sumo` | Termina sin fallas. Requiere SUMO y `SUMO_HOME` |
-| **T14. Panel** | `.venv\Scripts\python.exe -m semaforo bd panel` | `Panel publicado: reportes/panel/<fecha>/index.html`, código **0**. Abra ese `index.html` con doble clic: deben verse las diez páginas, con 130 corridas en Inicio |
+| **T14. Panel** | `.venv\Scripts\python.exe -m semaforo bd panel` | `Panel publicado: reportes/panel/<fecha>/index.html`, código **0**. Abra ese `index.html` con doble clic: deben verse las once páginas (las corridas de Inicio son las que tenga la base) |
 | **T13. Puerta completa** | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Termina con `Todas las verificaciones pasaron.`, código **0**. Tarda unos 11 minutos |
 
 **Notas sobre estas pruebas:**

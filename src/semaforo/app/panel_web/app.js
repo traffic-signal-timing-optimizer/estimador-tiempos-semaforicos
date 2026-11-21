@@ -10,13 +10,14 @@
     ['inicio', 'Inicio'], ['caso', 'Caso'], ['escenarios', 'Escenarios y protocolo'],
     ['simulaciones', 'Simulaciones'], ['comparacion', 'Comparación con el plan actual'],
     ['busqueda', 'Búsqueda'], ['entrenamiento', 'Entrenamiento'], ['consultas', 'Consultas'],
+    ['practica', 'Comparación de práctica (no es la prueba final)'],
     ['evaluacion', 'Evaluación final'], ['evidencia', 'Evidencia']
   ];
   const WORDS = {
     search: 'Búsqueda', finalists: 'Finalistas', diagnostic: 'Diagnóstico', final: 'Prueba final',
     succeeded: 'Terminó', failed: 'Falló', cancelled: 'Cancelada', complete: 'Completa',
     censored: 'Censurada', empty: 'Sin datos', incomplete: 'Incompleta', synthetic: 'Sintético',
-    field: 'De campo', current_plan: 'Plan actual', sampled: 'Muestreado', draft: 'Borrador',
+    field: 'De campo', current_plan: 'Plan actual', model: 'Estimador', xgboost: 'XGBoost', webster: 'Webster', median: 'Mediana', sampled: 'Muestreado', draft: 'Borrador',
     frozen: 'Congelado', no_reference: 'Sin referencia', selected: 'Con referencia',
     no_eligible_finalist: 'ningún finalista cumplió las condiciones en todas sus semillas',
     no_candidates: 'no hubo planes que probar', not_applicable: 'No aplicable', applicable: 'Aplicable',
@@ -698,8 +699,50 @@
       ], hitos) : '<div class="card"><p>Todavía no se ha congelado nada.</p></div>');
   }
 
+  // Los indicadores de un experimento de desarrollo (DEV20) no son la respuesta de la tesis: van
+  // en su propia página, nunca en «Evaluación final» (H1 y D2 de DEV21 F0).
+  const isFinal = (i) => i.tipo === 'final';
+  const isPractice = (i) => i.tipo === 'development';
+
+  function latestPerCode(indicators) {
+    const latest = {};
+    for (const i of indicators) {
+      const code = i.codigo || i.experimento_id;
+      if (!(code in latest) || String(i.experimento_id) > String(latest[code])) latest[code] = i.experimento_id;
+    }
+    return latest;
+  }
+
+  function pagePractica(data) {
+    const all = list(data.indicadores).filter(isPractice);
+    const intro = head('Comparación de práctica (no es la prueba final)', 'El estimador frente al plan actual, Webster y la búsqueda, con escenarios de desarrollo que ya sirvieron para elegir el modelo.');
+    const warning = notice('<b>Esto no es la prueba final.</b> Son escenarios de desarrollo y datos sintéticos: sirven para comprobar la herramienta de comparación, no para responder la pregunta de la tesis. La respuesta llega con la prueba final, que sigue cerrada.', true);
+    if (!all.length) return intro + warning + empty('Todavía no hay comparaciones de práctica', 'Aparecerán cuando se publique y se cargue una comparación de desarrollo (evaluate run).');
+    const latest = latestPerCode(all);
+    const codes = Object.keys(latest).sort();
+    const repeated = codes.map((code) => {
+      const runs = new Set(all.filter((i) => (i.codigo || i.experimento_id) === code).map((i) => i.experimento_id));
+      return runs.size > 1 ? `${code}: ${runs.size} publicaciones; se muestra la más reciente.` : '';
+    }).filter(Boolean);
+    const shown = all.filter((i) => latest[i.codigo || i.experimento_id] === i.experimento_id && i.alcance === 'total');
+    return intro + warning
+      + (repeated.length ? `<p class="cap">${esc(repeated.join(' '))}</p>` : '')
+      + '<p class="cap">Una diferencia negativa significa que la primera alternativa tiene menos que la segunda. El desglose por acceso está en el informe de cada comparación.</p>'
+      + table([
+        ['Comparación', (i) => `<span class="id">${esc(i.codigo || i.experimento_id)}</span>`],
+        ['Indicador', (i) => esc(i.indicador)],
+        ['Métrica', (i) => esc(i.metrica)],
+        ['Comparación de', (i) => esc(`${word(i.alternativa_a)} frente a ${word(i.alternativa_b)}`)],
+        ['Valor', (i) => num(i.valor, 3), true],
+        ['Unidad', (i) => esc(i.unidad)],
+        ['Intervalo', (i) => (i.ic_inferior != null ? `${num(i.ic_inferior, 3)} a ${num(i.ic_superior, 3)} (${num(100 * i.ic_nivel, 0)} %)` : '—'), true],
+        ['n', (i) => int(i.denominador), true],
+        ['Faltantes', (i) => int(i.faltantes), true]
+      ], shown);
+  }
+
   function pageEvaluacion(data) {
-    const indicators = list(data.indicadores);
+    const indicators = list(data.indicadores).filter(isFinal);
     const hitos = list(data.hitos);
     const intro = head('Evaluación final', 'La comparación que decide la tesis: el modelo frente al plan actual, Webster y la búsqueda de referencia.');
     if (!indicators.length) {
@@ -768,7 +811,7 @@
   const PAGES = {
     inicio: pageInicio, caso: pageCaso, escenarios: pageEscenarios, simulaciones: pageSimulaciones,
     comparacion: pageComparacion, busqueda: pageBusqueda, entrenamiento: pageEntrenamiento,
-    consultas: pageConsultas, evaluacion: pageEvaluacion, evidencia: pageEvidencia
+    consultas: pageConsultas, practica: pagePractica, evaluacion: pageEvaluacion, evidencia: pageEvidencia
   };
 
   function render(route, data, state) {

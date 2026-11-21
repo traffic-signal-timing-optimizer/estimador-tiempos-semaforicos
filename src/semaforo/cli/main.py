@@ -60,7 +60,7 @@ from semaforo.app.reception import (
     receive_case,
 )
 from semaforo.app.replica import Tolerance, replicate
-from semaforo.app.report_commands import report_case, report_data
+from semaforo.app.report_commands import report_build, report_case, report_data, report_query
 from semaforo.app.scenario_commands import MAX_SEED, generate_scenario_set
 from semaforo.app.simulate import RunReport, run_prepared
 from semaforo.app.split_commands import create_split_set, validate_split_set
@@ -220,7 +220,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="diferencia admitida en números con decimales, relativa y absoluta (por defecto 1e-9)",
     )
-    report = groups.add_parser("report", help="informes HTML del caso y de los datos (DEV09)")
+    report = groups.add_parser(
+        "report", help="informes HTML: caso, datos (DEV09), construcción y consulta (DEV21)"
+    )
     report_actions = report.add_subparsers(dest="action", required=True)
     case_report = report_actions.add_parser("case", help="informe HTML del caso")
     case_report.add_argument("--case", type=Path, required=True, help="archivo case.json")
@@ -234,6 +236,17 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="carpeta del reporte de calidad (derivados/calidad/<caso>/<fecha>_<huella>)",
     )
+    build_report = report_actions.add_parser(
+        "build", help="informe HTML de la construcción del modelo, fase por fase"
+    )
+    build_report.add_argument("--case", type=Path, required=True, help="archivo case.json")
+    query_report = report_actions.add_parser("query", help="informe HTML de una consulta")
+    query_report.add_argument(
+        "--query",
+        type=Path,
+        required=True,
+        help="carpeta de la consulta (derivados/consultas/<caso>/<fecha>_<huella>)",
+    )
     for command in (
         doctor,
         receive,
@@ -244,6 +257,8 @@ def build_parser() -> argparse.ArgumentParser:
         compare_runs,
         case_report,
         data_report,
+        build_report,
+        query_report,
         *_add_experiment_commands(groups.add_parser),
         *add_database_commands(groups.add_parser),
         *add_model_commands(groups.add_parser),
@@ -332,6 +347,16 @@ CASE_STATES = {"valid": "válido", "valid_with_warnings": "válido con avisos", 
 
 
 def _report(arguments: argparse.Namespace, workspace: Path) -> int:
+    if arguments.action in {"build", "query"}:
+        view = (
+            report_build(workspace, Path(arguments.case))
+            if arguments.action == "build"
+            else report_query(workspace, Path(arguments.query))
+        )
+        _emit(_with_exit(view.model_dump(mode="json"), 0))
+        _say(f"Informe de {view.kind} publicado: {(workspace / view.index).resolve()}")
+        _say(f"Estado: {view.state}")
+        return 0
     if arguments.action == "case":
         result = report_case(workspace, Path(arguments.case))
     else:

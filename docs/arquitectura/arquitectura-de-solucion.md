@@ -45,7 +45,7 @@ Además de los resultados, la solución debe demostrar cómo se obtuvieron: que 
 | Corpus principal, selección y prueba final | **Pendiente** | DEV24 a DEV26 |
 | Reproducir, proteger y documentar la operación | **Pendiente** | DEV27 a DEV30 |
 
-**El panel** tiene diez páginas: Inicio, Caso, Escenarios y protocolo, Simulaciones, Comparación con el plan actual, Búsqueda, Entrenamiento, Consultas, Evaluación final (bloqueada hasta la apertura) y Evidencia. Entrenamiento y Consultas están vacías y lo dicen; se llenan cuando las tareas carguen sus datos.
+**El panel** tiene once páginas: Inicio, Caso, Escenarios y protocolo, Simulaciones, Comparación con el plan actual, Búsqueda, Entrenamiento, Consultas, Comparación de práctica (no es la prueba final), Evaluación final (bloqueada hasta la apertura) y Evidencia. Una página sin datos lo dice. Los indicadores de un experimento de desarrollo van solo en la Comparación de práctica, con su advertencia (DEV21 F1).
 
 ## 4. Datos
 

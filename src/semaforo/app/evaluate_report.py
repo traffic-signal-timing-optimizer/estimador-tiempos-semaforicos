@@ -8,9 +8,15 @@ El informe muestra **todo**, también lo que no favorece al modelo: los planes y
 alternativa no aplica, la cohorte (pedidos, terminados, sin terminar, no insertados), las corridas
 que fallaron, las diferencias con su intervalo y sus denominadores, el desglose por acceso, el error
 de los verdes y los costos. Todo texto se escapa (``html_page``).
+
+DEV21 F1 (vista Resultados, D1 de F0): el informe empieza con su estado en palabras y agrega la
+**cobertura de las consultas** (I10: factibilidad antes y después de corregir, y cobertura, con sus
+denominadores) y una sección de **limitaciones** que sale de los propios datos (tipo de
+comparación, origen de la evidencia, alternativas que no aplican, fallos y semillas censuradas).
 """
 
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,10 +30,12 @@ from semaforo.app.html_page import (
     heading,
     page,
     paragraph,
+    status,
     table,
 )
 from semaforo.dominio.base_model import FrozenModel
-from semaforo.dominio.errors import ErrorCode
+from semaforo.dominio.errors import DomainError, ErrorCode
+from semaforo.estimacion.store import read_query
 from semaforo.evaluacion.compare import TOTAL, UNITS, PairedSummary
 from semaforo.evaluacion.comparison_store import COMPARISONS
 from semaforo.evaluacion.errors import EvaluacionError
@@ -36,7 +44,13 @@ from semaforo.trazabilidad.hashing import sha256_bytes
 from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import utc_now
 
-__all__ = ["REPORTS", "ReportManifest", "render_comparison", "report_comparison"]
+__all__ = [
+    "REPORTS",
+    "ReportManifest",
+    "query_coverage",
+    "render_comparison",
+    "report_comparison",
+]
 
 REPORTS = "reportes/comparaciones"
 REPORT_FILE = "informe.html"
@@ -284,11 +298,157 @@ def _failures(stored: StoredComparison) -> Html:
     )
 
 
-def render_comparison(stored: StoredComparison, moment: datetime) -> str:
-    """El informe HTML de una comparación (ver el módulo)."""
+Coverage = Mapping[str, Counter[str]]
+"""Por alternativa (estimador, XGBoost): cuántas consultas hubo en cada estado."""
+UNREADABLE = "unreadable"
+PRODUCED = ("accepted", "corrected", "rejected")
+INADMISSIBLE = ("invalid_input", "out_of_domain")
+
+
+def query_coverage(workspace: Path, stored: StoredComparison) -> dict[str, Counter[str]]:
+    """El estado de cada consulta de la comparación, por alternativa (I10).
+
+    Una consulta que no se puede leer cuenta como ``unreadable``: no se calla.
+    """
+    alternative_of = {
+        plan.source_id: plan.alternative
+        for plan in stored.content.plans
+        if plan.source_id is not None and plan.alternative in {"model", "xgboost", "median"}
+    }
+    found: dict[str, Counter[str]] = {}
+    for request_id, folder in sorted(stored.trace.queries.items()):
+        alternative = alternative_of.get(request_id)
+        if alternative is None:
+            continue
+        counter = found.setdefault(alternative, Counter())
+        try:
+            counter[read_query(workspace / folder).response.status] += 1
+        except (DomainError, OSError):
+            counter[UNREADABLE] += 1
+    return found
+
+
+def _ratio(numerator: int, denominator: int) -> str:
+    return "—" if denominator == 0 else f"{numerator} de {denominator}"
+
+
+def _coverage(coverage: Coverage, stored: StoredComparison) -> list[Html]:
+    if not coverage:
+        return [paragraph(["Esta comparación no tiene consultas al modelo."])]
+    rows: list[list[str]] = []
+    for alternative, counts in sorted(coverage.items()):
+        produced = sum(counts[s] for s in PRODUCED)
+        valid = counts["accepted"] + counts["corrected"]
+        requests = sum(counts.values())
+        inadmissible = sum(counts[s] for s in INADMISSIBLE)
+        rows.append(
+            [
+                _name(alternative, stored),
+                str(requests),
+                str(counts["accepted"]),
+                str(counts["corrected"]),
+                str(counts["rejected"]),
+                str(inadmissible),
+                str(counts["failed"]),
+                str(counts[UNREADABLE]),
+                _ratio(counts["accepted"], produced),
+                _ratio(valid, produced),
+                _ratio(valid, requests - inadmissible),
+            ]
+        )
+    return [
+        table(
+            "Cobertura de las consultas (I10)",
+            [
+                "Alternativa",
+                "Consultas",
+                "Aceptadas tal cual",
+                "Corregidas",
+                "Rechazadas",
+                "Inválidas o fuera del dominio",
+                "Fallos del modelo",
+                "No se pudieron leer",
+                "Factibles tal como salieron",
+                "Válidas después de corregir",
+                "Cobertura",
+            ],
+            rows,
+            numeric=frozenset(range(1, 11)),
+        ),
+        paragraph(
+            [
+                "Factibles tal como salieron = aceptadas / propuestas producidas. Válidas después "
+                "de corregir = aceptadas y corregidas / propuestas producidas. Cobertura = planes "
+                "válidos / consultas admisibles (las que no son inválidas ni fuera del dominio)."
+            ],
+            css="nota",
+        ),
+    ]
+
+
+def _limitations(stored: StoredComparison) -> Html:
+    content = stored.content
+    items: list[str] = []
+    if content.kind == "development":
+        items.append(
+            "Es una comparación de desarrollo: usa escenarios que ya sirvieron para elegir el "
+            "modelo. No es la prueba final y no responde la pregunta de la tesis."
+        )
+    if content.evidence_origin == "synthetic":
+        items.append("Los datos son sintéticos: ninguna cifra es observada en el cruce.")
+    families = len({row.family_id for row in content.rows})
+    items.append(
+        f"La incertidumbre se mide con {families} familia(s) de escenarios: con pocas familias, "
+        "el intervalo es amplio y solo informa."
+    )
+    not_applicable: dict[str, int] = {}
+    for plan in content.plans:
+        if not plan.applicable:
+            not_applicable[plan.alternative] = not_applicable.get(plan.alternative, 0) + 1
+    scenarios = len({plan.scenario_id for plan in content.plans})
+    for alternative, count in sorted(not_applicable.items()):
+        items.append(
+            f"{_name(alternative, stored).capitalize()} no aplica en {count} de {scenarios} "
+            "escenario(s): no se compara donde no aplica."
+        )
+    failed = sum(1 for r in content.rows if r.applicable and r.run_status != "succeeded")
+    if failed:
+        items.append(f"{failed} corrida(s) fallaron o faltan: no se reemplazan.")
+    censored = sum(1 for r in content.runs if (r.unfinished or 0) > 0)
+    if censored:
+        items.append(
+            f"{censored} semilla(s) quedaron con vehículos sin terminar: cuentan con su cota "
+            "inferior (censuradas), no con la media de los que terminaron."
+        )
+    return bullet_list(items)
+
+
+def _state(stored: StoredComparison) -> Html:
+    content = stored.content
+    failed = sum(1 for r in content.rows if r.applicable and r.run_status != "succeeded")
+    kind = "de desarrollo (no es la prueba final)" if content.kind == "development" else "final"
+    if failed:
+        label = f"Comparación {kind}, con {failed} corrida(s) fallida(s) o faltante(s)"
+        return paragraph([status("warn", label)])
+    return paragraph([status("ok", f"Comparación {kind}: todas las corridas terminaron")])
+
+
+def render_comparison(
+    stored: StoredComparison, moment: datetime, coverage: Coverage | None = None
+) -> str:
+    """El informe HTML de una comparación (ver el módulo).
+
+    ``coverage`` (I10) la calcula ``query_coverage``; sin ella, la sección lo dice.
+    """
     content, manifest = stored.content, stored.manifest
+    coverage_part = (
+        [paragraph(["La cobertura de las consultas no se calculó para este informe."])]
+        if coverage is None
+        else _coverage(coverage, stored)
+    )
     body: Sequence[Html] = [
         heading(1, f"Comparación de alternativas: {content.experiment_id}"),
+        _state(stored),
         definition_list(
             [
                 ("Caso", f"{content.case_id} {content.case_version}"),
@@ -315,8 +475,12 @@ def render_comparison(stored: StoredComparison, moment: datetime) -> str:
         *_summaries(stored),
         heading(2, "Error de los verdes", "error"),
         _plan_error(stored),
+        heading(2, "Cobertura de las consultas", "cobertura"),
+        *coverage_part,
         heading(2, "Costos", "costos"),
         *_costs(stored),
+        heading(2, "Limitaciones", "limitaciones"),
+        _limitations(stored),
         paragraph(
             [
                 "Unidades: demora en "
@@ -362,7 +526,7 @@ def report_comparison(
     if SAFE_FOLDER.fullmatch(case_id) is None:
         raise EvaluacionError(ErrorCode.PATH_NOT_ALLOWED, "el caso no sirve como nombre de carpeta")
     moment = (utc_now() if now is None else now).astimezone(UTC)
-    html = render_comparison(stored, moment).encode("utf-8")
+    html = render_comparison(stored, moment, query_coverage(workspace, stored)).encode("utf-8")
     relative = comparison.resolve().relative_to(workspace.resolve()).as_posix()
     manifest = ReportManifest(
         created_at=moment,

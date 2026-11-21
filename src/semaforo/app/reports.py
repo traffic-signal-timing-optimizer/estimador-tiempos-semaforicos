@@ -1,4 +1,4 @@
-"""Publicación de los informes HTML del caso y de los datos (DEV09 F2, decisión D11).
+"""Publicación de los informes HTML (DEV09 F2, decisión D11; DEV21 F1: construcción y consulta).
 
 Cada informe se publica como una carpeta nueva, que nunca se sobrescribe:
 
@@ -29,9 +29,12 @@ __all__ = [
     "INDEX_FILE",
     "MANIFEST_FILE",
     "REPORTS",
+    "ReportKind",
     "ReportManifest",
+    "publish_build_report",
     "publish_case_report",
     "publish_data_report",
+    "publish_query_report",
     "read_report",
 ]
 
@@ -41,13 +44,14 @@ MANIFEST_FILE = "manifiesto.json"
 UNIDENTIFIED = "sin-identificar"
 SHORT_HASH_CHARS = 8
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+ReportKind = Literal["caso", "datos", "construccion", "consulta"]
 
 
 @dataclass(frozen=True)
 class _Report:
     """Lo que se publica: el tipo, el caso, el HTML y las huellas de lo que se usó."""
 
-    kind: Literal["caso", "datos"]
+    kind: ReportKind
     case_id: str | None
     html: bytes
     inputs: dict[str, str]
@@ -57,7 +61,7 @@ class ReportManifest(FrozenModel):
     """Manifiesto de un informe publicado (``manifiesto.json``)."""
 
     schema_version: Literal["1.0.0"] = "1.0.0"
-    kind: Literal["caso", "datos"]
+    kind: ReportKind
     created_at: str
     case_id: str | None
     inputs: dict[str, str]
@@ -99,6 +103,30 @@ def publish_data_report(workspace: Path, inputs: DataInputs, now: datetime | Non
     for name, digest in sorted(quality.files.items()):
         used[f"calidad/{name}"] = digest
     report = _Report("datos", inputs.case.report.case_id, html, used)
+    return _publish(workspace, report, moment)
+
+
+def publish_build_report(
+    workspace: Path, case_id: str, html: str, inputs: dict[str, str], moment: datetime
+) -> Path:
+    """Publica la vista de la construcción (DEV21 F1) y devuelve su carpeta.
+
+    Raises:
+        TrazabilidadError: RUN_EXISTS si la carpeta de destino ya existe (no se sobrescribe).
+    """
+    report = _Report("construccion", case_id, html.encode("utf-8"), inputs)
+    return _publish(workspace, report, moment)
+
+
+def publish_query_report(
+    workspace: Path, case_id: str, html: str, inputs: dict[str, str], moment: datetime
+) -> Path:
+    """Publica la vista de una consulta (DEV21 F1) y devuelve su carpeta.
+
+    Raises:
+        TrazabilidadError: RUN_EXISTS si la carpeta de destino ya existe (no se sobrescribe).
+    """
+    report = _Report("consulta", case_id, html.encode("utf-8"), inputs)
     return _publish(workspace, report, moment)
 
 

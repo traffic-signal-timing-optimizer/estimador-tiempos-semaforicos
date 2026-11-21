@@ -26,6 +26,7 @@ ROUTES = [
     "busqueda",
     "entrenamiento",
     "consultas",
+    "practica",
     "evaluacion",
     "evidencia",
 ]
@@ -395,6 +396,9 @@ def _world() -> dict[str, Any]:
         "indicadores": [
             {
                 "indicador": "I4",
+                "tipo": "final",
+                "codigo": "FINAL-01",
+                "experimento_id": "FINAL-01/20261201T000000Z_aaaaaaaa",
                 "metrica": "demora",
                 "alternativa_a": "modelo",
                 "alternativa_b": "plan",
@@ -568,3 +572,63 @@ def test_the_comparison_leads_with_the_chosen_plan_and_its_difference(tmp_path: 
     assert re.search("[-\N{MINUS SIGN}]30[.,]0", page)
     assert "No es una comparación emparejada" not in page
     assert "Más detalle para revisión técnica" in page
+
+
+def practice(code: str, folder: str, value: float, scope: str = "total") -> dict[str, Any]:
+    return {
+        "indicador": "I11",
+        "tipo": "development",
+        "codigo": code,
+        "experimento_id": f"{code}/{folder}",
+        "metrica": "diferencia de delay",
+        "alternativa_a": "model",
+        "alternativa_b": "current_plan",
+        "alcance": scope,
+        "valor": value,
+        "unidad": "s/veh",
+        "ic_inferior": value - 1,
+        "ic_superior": value + 1,
+        "ic_nivel": 0.95,
+        "denominador": 117,
+        "faltantes": 0,
+    }
+
+
+@needs_node
+def test_practice_results_never_appear_as_the_final_evaluation(tmp_path: Path) -> None:
+    """H1 de DEV21 F0: lo de desarrollo va en su página, con su advertencia, y no en la final."""
+    world = _world()
+    world["indicadores"] = [
+        practice("DEV20-DESARROLLO-01", "20261120T142910Z_f8262afd", -22.8),
+        practice("DEV20-DESARROLLO-01", "20261120T142937Z_f8262afd", -22.8),
+        practice("DEV20-DESARROLLO-01", "20261120T142937Z_f8262afd", -9.0, "acceso-1"),
+    ]
+    pages = _render(tmp_path, world)
+    assert "Reservada: sin resultados visibles" in pages["evaluacion"]
+    assert "-22,8" not in pages["evaluacion"] and "DEV20" not in pages["evaluacion"]
+    page = pages["practica"]
+    assert "Esto no es la prueba final" in page
+    assert "Estimador frente a Plan actual" in page
+    assert "2 publicaciones; se muestra la más reciente" in page
+    assert page.count("DEV20-DESARROLLO-01</span>") == 1  # una fila: la más reciente, del total
+
+
+@needs_node
+def test_practice_page_without_results_says_so(tmp_path: Path) -> None:
+    page = _render(tmp_path, _world())["practica"]
+    assert "Esto no es la prueba final" in page
+    assert "Todavía no hay comparaciones de práctica" in page
+
+
+@needs_node
+def test_hostile_text_in_practice_and_final_indicators_is_shown_as_text(tmp_path: Path) -> None:
+    """El filtro usa ``tipo`` y ``alcance``: se dejan sanos para que las filas sí se dibujen."""
+    world = _world()
+    world["indicadores"] = [practice("P-01", "f", -1.0), {**world["indicadores"][0]}]
+    poisoned = cast("dict[str, Any]", _poison(world))
+    for row, kind in zip(poisoned["indicadores"], ("development", "final"), strict=True):
+        row.update(tipo=kind, alcance="total")
+    pages = _render(tmp_path, poisoned)
+    for route in ("practica", "evaluacion"):
+        assert "<img" not in pages[route], route
+        assert "&lt;img" in pages[route], route
