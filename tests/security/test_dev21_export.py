@@ -72,6 +72,7 @@ def test_what_is_not_allowed_is_never_exported(path: str) -> None:
     "path",
     [
         "casos/c/case.json",
+        "escenarios/c/rutas.json",
         "derivados/metricas/c/r/metricas.json",
         "ejecuciones/r/manifest.json",
         "ejecuciones/r/inputs/red.net.xml.gz",
@@ -329,3 +330,17 @@ def test_an_altered_case_network_stops_the_export(tmp_path: Path) -> None:
         export_object(workspace, "run", run_id, destination, environment={})
     assert caught.value.code == ErrorCode.HASH_MISMATCH
     assert not destination.exists()
+
+
+def test_the_routes_and_vehicle_types_of_the_case_go_with_it(tmp_path: Path) -> None:
+    """D3: con las rutas y los tipos se pueden armar entradas para otros planes."""
+    workspace, run_id = published_run(tmp_path)
+    shared = workspace / "escenarios" / CASE_ID
+    shared.mkdir(parents=True)
+    (shared / "rutas.json").write_text("{}", encoding="utf-8")
+    (shared / "tipos.json").write_text("{}", encoding="utf-8")
+    (shared / "otro.json").write_text("{}", encoding="utf-8")
+    manifest = export_object(workspace, "run", run_id, tmp_path / "paquete", environment={})
+    assert f"escenarios/{CASE_ID}/rutas.json" in manifest.files
+    assert f"escenarios/{CASE_ID}/tipos.json" in manifest.files
+    assert f"escenarios/{CASE_ID}/otro.json" not in manifest.files

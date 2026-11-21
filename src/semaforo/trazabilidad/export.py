@@ -4,9 +4,10 @@
 **nueva** y escribe ``exportacion.json`` con la huella de cada uno. ``read_export`` la vuelve a leer
 y verifica que tenga exactamente esos archivos, sin cambios.
 
-**Lista permitida** (exfiltración visual, documento 01): solo se exporta lo que está bajo
-``casos/``, ``derivados/`` y, de cada corrida de ``ejecuciones/<corrida>/``, su ``manifest.json`` y
-sus entradas (``inputs/``). Nunca:
+**Lista permitida** (exfiltración visual, documento 01; D3 de DEV21 F0): solo se exporta lo que
+está bajo ``casos/``, ``escenarios/`` (rutas y tipos de vehículo del caso), ``derivados/`` y, de
+cada corrida de ``ejecuciones/<corrida>/``, su ``manifest.json`` y sus entradas (``inputs/``).
+Nunca:
 
 - ``originales/`` (videos, aforos crudos y lo recibido sin procesar);
 - un video, por su extensión, esté donde esté;
@@ -45,14 +46,15 @@ __all__ = [
 
 EXPORT_MANIFEST = "exportacion.json"
 RUNS = "ejecuciones"
-ALLOWED_ROOTS = frozenset({"casos", "derivados", RUNS})
+ALLOWED_ROOTS = frozenset({"casos", "escenarios", "derivados", RUNS})
 RUN_FILES = frozenset({"manifest.json"})
 RUN_FOLDERS = frozenset({"inputs"})
 VIDEO_SUFFIXES = frozenset(
     {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".m4v", ".mpg", ".mpeg", ".webm", ".3gp", ".h264"}
 )
 RULES = (
-    "Solo casos/, derivados/ y, de cada corrida, manifest.json e inputs/. Nunca originales/, "
+    "Solo casos/, escenarios/, derivados/ y, de cada corrida, manifest.json e inputs/. Nunca "
+    "originales/, "
     "videos ni las salidas completas de SUMO (outputs/)."
 )
 

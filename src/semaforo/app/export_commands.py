@@ -2,7 +2,8 @@
 
 ``export_object`` arma un paquete de **un objeto** con todo lo que necesita para verificarse, y solo
 eso (la lista permitida está en ``trazabilidad.export``). Cada objeto se lee antes con su lector
-oficial: lo alterado no se exporta.
+oficial: lo alterado no se exporta. «El caso» es su ``case.json``, su red (con la huella que
+declara), su orden de ajuste y, si existen, sus rutas y tipos de vehículo (``escenarios/<caso>/``).
 
 | Objeto | Qué lleva |
 |---|---|
@@ -49,6 +50,8 @@ RUNS = "ejecuciones"
 CASES = "casos"
 BUNDLES = "derivados/paquetes"
 ORDER_FILE = "orden_de_ajuste.json"
+SHARED = "escenarios"
+SHARED_FILES = ("rutas.json", "tipos.json")
 
 
 @dataclass
@@ -106,6 +109,10 @@ def _case(workspace: Path, case_id: str, package: _Package) -> None:
     if (folder / ORDER_FILE).is_file():
         read_case_order(case_path)
         package.files.add(f"{base}/{ORDER_FILE}")
+    shared = workspace / SHARED / case_id
+    for name in SHARED_FILES:  # rutas y tipos: con ellos se arman entradas para otros planes
+        if (shared / name).is_file():
+            package.files.add(f"{SHARED}/{case_id}/{name}")
 
 
 def _metrics(workspace: Path, case_id: str, run_id: str) -> Iterable[str]:
