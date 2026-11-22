@@ -10,8 +10,14 @@ Piezas, de lo observado a lo elegido:
   por movimiento y la cola al terminar el rojo por acceso.
 - ``run_calibration``: simula cada candidato en cada periodo con cada semilla, anota cada intento
   en una bitácora (si se corta, sigue donde quedó), puntúa y publica todos los candidatos y los
-  tipos del mejor. **Un candidato con una semilla fallida no puede ganar** (sin reemplazo, como en
-  DEV20): queda registrado con su motivo.
+  tipos del elegido. **Un candidato con una semilla fallida no puede ganar** (sin reemplazo, como
+  en DEV20): queda registrado con su motivo.
+- **Empate dentro del ruido (P3):** el margen es la desviación de la puntuación del candidato de
+  menor puntuación cuando cada una de sus semillas hace de «observación» y las demás de
+  simulación (``noise_band``). Un periodo de campo es una sola realización, como una semilla.
+  Los que quedan dentro del margen son equivalentes y gana el más cercano a los valores iniciales.
+- **Muchos periodos (P4):** con menos de ``ADVISED_PERIODS`` periodos de ajuste el resultado lo
+  advierte; no se bloquea.
 
 Solo se ajusta con observaciones de ajuste: con las de comprobación el comando se niega (QA12).
 """
@@ -27,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, stdev
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -47,6 +53,8 @@ from semaforo.dominio.calibration import (
     CalibrationPeriod,
     DemandFlow,
     QueuePoint,
+    choose,
+    distance_to_initial,
     queue_summary,
     sample_candidates,
     score,
@@ -85,6 +93,7 @@ __all__ = [
     "build_observations",
     "candidate_result",
     "load_setup",
+    "noise_band",
     "pair_units",
     "period_scenario",
     "read_observations",
@@ -107,6 +116,8 @@ WARMUP_S = 300.0
 DRAIN_S = 300.0
 DEMAND_SEED = 1
 SHORT_HASH_CHARS = 8
+ADVISED_PERIODS = 8
+"""P4 (aprobada tras F3): conviene al menos 8 periodos de ajuste de días distintos."""
 _lock = threading.Lock()
 
 
@@ -309,10 +320,12 @@ class CandidateResult(FrozenModel):
     runs: int
     failed: int
     teleports: int
+    volume_weighted_error: float | None
     volume_mean_relative_error: float | None
     volume_mean_geh: float | None
     queue_mean_abs_error_veh: float | None
     score: float | None
+    distance_to_initial: float
     eligible: bool
     reasons: list[str]
 
@@ -330,6 +343,10 @@ class CalibrationResult(FrozenModel):
     best: int | None
     best_values: dict[str, float] | None
     best_score: float | None
+    lowest: int | None
+    noise_band: float | None
+    equivalents: list[int]
+    warnings: list[str]
     folder: str
 
 
@@ -425,10 +442,31 @@ def run_calibration(  # noqa: PLR0913  (cada opción va por nombre; un recorrido
         candidate_result(index, candidates[index], observations, config, done)
         for index in range(len(candidates))
     ]
-    eligible = [r for r in results if r.eligible and r.score is not None]
-    best = min(eligible, key=lambda r: (r.score, r.index)) if eligible else None
+    eligible = {r.index: r for r in results if r.eligible and r.score is not None}
+    lowest = min(eligible.values(), key=lambda r: (r.score, r.index)) if eligible else None
+    band = None if lowest is None else noise_band(lowest.index, observations, config, done)
+    choice = choose(
+        {i: r.score for i, r in eligible.items() if r.score is not None},
+        {i: r.distance_to_initial for i, r in eligible.items()},
+        band or 0.0,
+    )
+    best = None if choice is None else eligible[choice.chosen]
+    warnings: list[str] = []
+    if len(observations.periods) < ADVISED_PERIODS:
+        warnings.append(
+            f"solo {len(observations.periods)} periodos de ajuste; se aconsejan "
+            f"{ADVISED_PERIODS} o más de días distintos (P4)"
+        )
+    if band is None and lowest is not None:
+        warnings.append("con menos de 3 semillas no se puede medir el ruido: no hay empates")
+    selection: dict[str, object] = {
+        "lowest": None if choice is None else choice.lowest,
+        "noise_band": band,
+        "equivalents": [] if choice is None else list(choice.equivalents),
+        "warnings": warnings,
+    }
     folder = _publish_result(
-        workspace, setup, config, observations, identity, results, best, candidates, now
+        workspace, setup, config, observations, identity, results, best, candidates, now, selection
     )
     return CalibrationResult(
         case_id=setup.case.case_id,
@@ -439,8 +477,111 @@ def run_calibration(  # noqa: PLR0913  (cada opción va por nombre; un recorrido
         best=None if best is None else best.index,
         best_values=None if best is None else best.values,
         best_score=None if best is None else best.score,
+        lowest=None if choice is None else choice.lowest,
+        noise_band=band,
+        equivalents=[] if choice is None else list(choice.equivalents),
+        warnings=warnings,
         folder=folder.relative_to(workspace).as_posix(),
     )
+
+
+def _simulated(
+    observations: CalibrationObservations,
+    runs: Mapping[str, list["PeriodOutcome"]],
+) -> tuple[dict[tuple[str, str], float], dict[tuple[str, str], float]]:
+    """Volúmenes por unidad y colas por línea, promediados sobre las corridas de cada periodo."""
+    volumes: dict[tuple[str, str], float] = {}
+    queues: dict[tuple[str, str], float] = {}
+    for period in observations.periods:
+        good = runs.get(period.period_id, [])
+        if not good:
+            continue
+        for unit in period.volumes:
+            members = observations.volume_units[unit]
+            volumes[period.period_id, unit] = fmean(
+                sum(o.volumes.get(movement, 0) for movement in members) for o in good
+            )
+        for line in period.queues:
+            measured = [v for o in good if (v := o.queues.get(line)) is not None]
+            if measured:
+                queues[period.period_id, line] = fmean(measured)
+    return volumes, queues
+
+
+def _hours(observations: CalibrationObservations) -> dict[str, float]:
+    return {
+        p.period_id: (
+            datetime.fromisoformat(p.end) - datetime.fromisoformat(p.start)
+        ).total_seconds()
+        / 3600
+        for p in observations.periods
+    }
+
+
+def _good_runs(
+    index: int,
+    observations: CalibrationObservations,
+    config: CalibrationConfig,
+    done: Mapping[tuple[int, str, int], "PeriodOutcome"],
+) -> dict[str, dict[int, "PeriodOutcome"]]:
+    return {
+        p.period_id: {
+            seed: done[index, p.period_id, seed]
+            for seed in config.sumo_seeds
+            if (index, p.period_id, seed) in done
+            and done[index, p.period_id, seed].status == "succeeded"
+        }
+        for p in observations.periods
+    }
+
+
+MIN_SEEDS_FOR_NOISE = 3
+
+
+def noise_band(
+    index: int,
+    observations: CalibrationObservations,
+    config: CalibrationConfig,
+    done: Mapping[tuple[int, str, int], "PeriodOutcome"],
+) -> float | None:
+    """Cuánto varía la puntuación de un candidato si lo observado fuera otra realización (P3).
+
+    Cada semilla hace de «observación», en las mismas unidades, líneas y periodos que lo
+    observado, y las demás semillas del mismo candidato, de simulación. El margen es la desviación
+    estándar de esas puntuaciones. Con menos de 3 semillas completas, ``None``.
+    """
+    good = _good_runs(index, observations, config, done)
+    seeds = [s for s in config.sumo_seeds if all(s in runs for runs in good.values())]
+    if len(seeds) < MIN_SEEDS_FOR_NOISE:
+        return None
+    hours = _hours(observations)
+    scores: list[float] = []
+    for held in seeds:
+        observed_volumes: dict[tuple[str, str], int] = {}
+        observed_queues: dict[tuple[str, str], float] = {}
+        for period in observations.periods:
+            run = good[period.period_id][held]
+            for unit in period.volumes:
+                members = observations.volume_units[unit]
+                observed_volumes[period.period_id, unit] = sum(
+                    run.volumes.get(m, 0) for m in members
+                )
+            for line in period.queues:
+                if (value := run.queues.get(line)) is not None:
+                    observed_queues[period.period_id, line] = value
+        others = {
+            pid: [o for s, o in runs.items() if s != held and s in seeds]
+            for pid, runs in good.items()
+        }
+        sim_volumes, sim_queues = _simulated(observations, others)
+        value = score(
+            volume_summary(observed_volumes, sim_volumes, hours),
+            queue_summary(observed_queues, sim_queues),
+            config.weights,
+        )
+        if value is not None:
+            scores.append(value)
+    return stdev(scores) if len(scores) >= MIN_SEEDS_FOR_NOISE else None
 
 
 def candidate_result(
@@ -457,34 +598,11 @@ def candidate_result(
         if (index, p.period_id, seed) in done
     ]
     failed = [o for o in outcomes if o.status != "succeeded"]
-    sim_volumes: dict[tuple[str, str], float] = {}
-    sim_queues: dict[tuple[str, str], float] = {}
-    for period in observations.periods:
-        good = [
-            done[index, period.period_id, seed]
-            for seed in config.sumo_seeds
-            if (index, period.period_id, seed) in done
-            and done[index, period.period_id, seed].status == "succeeded"
-        ]
-        if not good:
-            continue
-        for unit in period.volumes:
-            members = observations.volume_units[unit]
-            sim_volumes[period.period_id, unit] = fmean(
-                sum(o.volumes.get(movement, 0) for movement in members) for o in good
-            )
-        for line in period.queues:
-            values_q = [o.queues.get(line) for o in good]
-            measured = [v for v in values_q if v is not None]
-            if measured:
-                sim_queues[period.period_id, line] = fmean(measured)
-    hours = {
-        p.period_id: (
-            datetime.fromisoformat(p.end) - datetime.fromisoformat(p.start)
-        ).total_seconds()
-        / 3600
-        for p in observations.periods
-    }
+    good = _good_runs(index, observations, config, done)
+    sim_volumes, sim_queues = _simulated(
+        observations, {pid: list(runs.values()) for pid, runs in good.items()}
+    )
+    hours = _hours(observations)
     observed_volumes = {
         (p.period_id, m): c for p in observations.periods for m, c in p.volumes.items()
     }
@@ -506,10 +624,12 @@ def candidate_result(
         runs=len(outcomes),
         failed=len(failed),
         teleports=sum(o.teleports for o in outcomes),
+        volume_weighted_error=volumes.weighted_error,
         volume_mean_relative_error=volumes.mean_relative_error,
         volume_mean_geh=volumes.mean_geh if volumes.items else None,
         queue_mean_abs_error_veh=queues.mean_abs_error_veh,
         score=value,
+        distance_to_initial=distance_to_initial(values, config.parameters),
         eligible=not reasons,
         reasons=reasons,
     )
@@ -525,6 +645,7 @@ def _publish_result(  # noqa: PLR0913, PLR0917  (todo lo que se publica)
     best: CandidateResult | None,
     candidates: list[dict[tuple[str, str], float]],
     now: datetime | None,
+    selection: Mapping[str, object],
 ) -> Path:
     body = {
         "schema_version": "1.0.0",
@@ -536,10 +657,13 @@ def _publish_result(  # noqa: PLR0913, PLR0917  (todo lo que se publica)
         "parameters": [p.model_dump(mode="json") for p in config.parameters],
         "weights": config.weights.model_dump(mode="json"),
         "sumo_seeds": config.sumo_seeds,
-        "rule": "gana el candidato elegible de menor puntuación; con una semilla fallida no es "
-        "elegible (sin reemplazo); empate por el índice menor",
+        "rule": "volumen con el error ponderado (P2); con una semilla fallida un candidato no es "
+        "elegible (sin reemplazo); son equivalentes los elegibles a no más del margen de ruido "
+        "del de menor puntuación (P3) y gana el más cercano a los valores iniciales; luego la "
+        "menor puntuación y el índice menor",
         "candidates": [r.model_dump(mode="json") for r in results],
         "best": None if best is None else best.index,
+        **selection,
     }
     files = {RESULT_FILE: _json(body)}
     if best is not None:

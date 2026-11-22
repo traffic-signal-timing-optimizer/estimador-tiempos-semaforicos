@@ -130,7 +130,12 @@ def test_the_real_calibration_config_fits_the_real_case() -> None:
     real = REAL_CONFIG.parent / "case.json"
     config = read_calibration(real)
     assert calibration_issues(read_case(real), config) == []
-    assert {p.attribute for p in config.parameters} == {"tau", "minGap", "accel", "sigma"}
+    # P1 (aprobada tras el ensayo de F3): solo tres parámetros de los autos.
+    assert {(p.vehicle_class, p.attribute) for p in config.parameters} == {
+        ("passenger", "tau"),
+        ("passenger", "minGap"),
+        ("passenger", "accel"),
+    }
 
 
 def test_a_candidate_changes_only_its_attributes() -> None:
@@ -178,7 +183,7 @@ def test_queue_summary_and_score() -> None:
 # --- puerta ENT2 (QA12) --------------------------------------------------------------------------
 
 CRITERIA = Criteria(
-    max_mean_volume_relative_error=0.15,
+    max_volume_weighted_error=0.15,
     max_mean_queue_abs_error_veh=3,
     approved_by="PO",
     approved_on="2026-11-21",

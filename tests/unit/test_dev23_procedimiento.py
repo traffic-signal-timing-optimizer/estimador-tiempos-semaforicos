@@ -5,7 +5,11 @@
   fuera (sin reemplazo);
 - que no se ajusta con observaciones de comprobación (QA12);
 - que las observaciones se arman solo con los días del grupo pedido, a partir de las
-  publicaciones de DEV22.
+  publicaciones de DEV22;
+- P1 a P4 (aprobadas tras F3): error de volumen ponderado, empate dentro del ruido con el más
+  cercano a los valores iniciales, y el margen de ruido con una semilla como
+  «observación». P1 (tres parámetros de autos) se prueba con el caso real en
+  ``test_dev23_calibracion.py``.
 """
 
 from datetime import UTC, date, datetime
@@ -18,6 +22,7 @@ from semaforo.app.calibration_commands import (
     PeriodOutcome,
     build_observations,
     candidate_result,
+    noise_band,
     period_scenario,
     read_observations,
     run_calibration,
@@ -31,6 +36,12 @@ from semaforo.dominio.calibration import (
     CalibrationObservations,
     CalibrationPeriod,
     DemandFlow,
+    ScoreWeights,
+    choose,
+    distance_to_initial,
+    queue_summary,
+    score,
+    volume_summary,
 )
 from semaforo.dominio.errors import DomainError, ErrorCode
 
@@ -239,3 +250,57 @@ def test_observations_use_only_the_days_of_their_group(tmp_path: Path) -> None:
     assert [p.day for p in read_observations(held / "observaciones.json").periods] == [
         date(2026, 11, 3).isoformat()
     ]
+
+
+# --- P1 a P4, aprobadas por el PO tras el ensayo de F3 -------------------------------------------
+
+
+def test_volume_error_is_weighted_by_the_observed_count() -> None:
+    """P2: un par de 5 vehículos con 100 % de error no pesa como uno de 300."""
+    observed = {("P1", "L7-L8"): 300, ("P1", "L1-L8"): 5}
+    simulated = {("P1", "L7-L8"): 300.0, ("P1", "L1-L8"): 10.0}
+    summary = volume_summary(observed, simulated, {"P1": 0.25})
+    assert summary.weighted_error == pytest.approx(5 / 305)
+    assert summary.mean_relative_error == pytest.approx(0.5)  # se informa aparte
+    assert score(summary, queue_summary({}, {}), ScoreWeights(volume=1, queue=0)) == (
+        pytest.approx(5 / 305)
+    )
+    nothing = volume_summary({("P1", "L1-L8"): 0}, {("P1", "L1-L8"): 3.0}, {"P1": 0.25})
+    assert nothing.weighted_error is None
+
+
+def test_candidates_within_the_noise_are_equivalent_and_the_nearest_wins() -> None:
+    """P3: dentro del margen gana el más cercano a los valores iniciales."""
+    scores = {0: 0.30, 1: 0.20, 2: 0.24, 3: 0.50}
+    distances = {0: 0.0, 1: 0.9, 2: 0.4, 3: 0.1}
+    tight = choose(scores, distances, 0.0)
+    assert tight is not None
+    assert (tight.lowest, tight.equivalents, tight.chosen) == (1, (1,), 1)
+    loose = choose(scores, distances, 0.05)
+    assert loose is not None
+    assert (loose.equivalents, loose.chosen) == ((1, 2), 2)
+    wide = choose(scores, distances, 0.1)
+    assert wide is not None
+    assert wide.chosen == 0  # los datos no justifican moverse de los valores iniciales
+    assert choose({}, {}, 0.1) is None
+
+
+def test_distance_to_initial_uses_each_range() -> None:
+    config = _config()
+    assert distance_to_initial({("passenger", "tau"): 1.0}, config.parameters) == 0.0
+    assert distance_to_initial({("passenger", "tau"): 1.5}, config.parameters) == (
+        pytest.approx(0.5 / 0.7)
+    )
+
+
+def test_noise_band_holds_out_each_seed_as_the_observation() -> None:
+    config = _config().model_copy(update={"sumo_seeds": [1, 2, 3, 4]})
+    observations = _observations()
+    same = {(0, "P1", s): _outcome(50, 8.0) for s in (1, 2, 3, 4)}
+    assert noise_band(0, observations, config, same) == 0.0
+    spread = {(0, "P1", s): _outcome(40 + 5 * s, 6.0 + s) for s in (1, 2, 3, 4)}
+    band = noise_band(0, observations, config, spread)
+    assert band is not None
+    assert band > 0
+    few = {(0, "P1", s): _outcome(50, 8.0) for s in (1, 2)}
+    assert noise_band(0, observations, config, few) is None

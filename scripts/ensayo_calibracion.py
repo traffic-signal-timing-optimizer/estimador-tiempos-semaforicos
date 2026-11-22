@@ -1,9 +1,11 @@
-"""Ensayo de la calibración con verdad conocida (DEV23 F3). No usa datos de campo.
+"""Ensayo de la calibración con verdad conocida (DEV23 F3, repetido con P1 a P4). Sin datos reales.
 
-1. Se fijan unos parámetros «verdaderos», distintos de los iniciales y dentro de los rangos.
-2. Se simulan los periodos con esos parámetros y con semillas distintas de las de calibración.
-   Los vehículos que cruzan y la cola al terminar el rojo, promediados, hacen de «observado»
-   (``origin: synthetic_truth``, nunca se presenta como dato de campo).
+1. Se fijan unos parámetros «verdaderos», distintos de los iniciales y dentro de los rangos
+   (con P1, solo los tres de los autos; lo demás queda en su valor inicial).
+2. Se simulan 8 periodos (P4) con esos parámetros, cada uno con **una sola** semilla distinta de
+   las de calibración: como un periodo de video, que es una sola realización. Los vehículos que
+   cruzan y la cola al terminar el rojo hacen de «observado» (``origin: synthetic_truth``, nunca
+   se presenta como dato de campo).
 3. Se calibra con ``run_calibration`` como se haría con datos reales.
 4. Se mide si la calibración se acerca a la verdad: si el mejor candidato tiene menos error que
    los valores iniciales y si sus parámetros quedan más cerca de los verdaderos.
@@ -23,7 +25,6 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from statistics import fmean
 
 from semaforo.app.calibration_commands import (
     candidate_result,
@@ -49,21 +50,17 @@ TRUTH = {
     ("passenger", "tau"): 1.3,
     ("passenger", "minGap"): 1.6,
     ("passenger", "accel"): 2.0,
-    ("passenger", "sigma"): 0.35,
-    ("motorcycle", "tau"): 1.2,
-    ("motorcycle", "minGap"): 0.8,
-    ("motorcycle", "accel"): 3.2,
-    ("motorcycle", "sigma"): 0.4,
 }
-TRUTH_SEEDS = (7, 8, 9)
-SCALES = {"ENS-P1": 1.0, "ENS-P2": 0.8}
-"""Dos periodos: la demanda sintética de ESC-SINT-001 y la misma al 80 %."""
+SCALES = {f"ENS-P{i + 1}": round(1.0 - 0.05 * i, 2) for i in range(8)}
+"""Ocho periodos (P4): la demanda sintética de ESC-SINT-001 del 100 % al 65 %, de 5 en 5."""
+TRUTH_SEEDS = {period: 7 + i for i, period in enumerate(SCALES)}
+"""Una semilla por periodo, distinta de las de calibración: una sola realización, como en campo."""
 
 
 def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     parser = argparse.ArgumentParser()
     parser.add_argument("workspace", type=Path)
-    parser.add_argument("--humo", action="store_true", help="1 periodo, 2 candidatos, 1 semilla")
+    parser.add_argument("--humo", action="store_true", help="1 periodo y 2 candidatos")
     parser.add_argument("--workers", type=int, default=4)
     arguments = parser.parse_args()
     workspace = arguments.workspace.resolve()
@@ -77,7 +74,6 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     config = read_calibration(CASE)
     base = json.loads(SCENARIO.read_text(encoding="utf-8"))["request"]["demand"]
     scales = {"ENS-P1": 1.0} if arguments.humo else SCALES
-    seeds = TRUTH_SEEDS[:1] if arguments.humo else TRUTH_SEEDS
     draft = CalibrationObservations(
         case_id=setup.case.case_id,
         case_version=setup.case.case_version,
@@ -87,9 +83,9 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         periods=[
             CalibrationPeriod(
                 period_id=period_id,
-                day="2026-11-02",
-                start=f"2026-11-02T0{7 + i}:30:00-05:00",
-                end=f"2026-11-02T0{7 + i}:45:00-05:00",
+                day=f"2026-11-{2 + i:02d}",
+                start=f"2026-11-{2 + i:02d}T07:30:00-05:00",
+                end=f"2026-11-{2 + i:02d}T07:45:00-05:00",
                 demand=[
                     DemandFlow(
                         movement_id=row["movement_id"],
@@ -114,24 +110,14 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     started = time.perf_counter()
     for period in draft.periods:
         scenario = period_scenario(setup.case, draft, period)
-        outcomes = [
-            simulate_period(setup, truth_types, scenario, config.queue_points, seed, sumo)
-            for seed in seeds
-        ]
-        good = [o for o in outcomes if o.status == "succeeded"]
-        if not good:
-            sys.exit(f"la verdad no se pudo simular en {period.period_id}: {outcomes[0].reason}")
-        volumes = {
-            unit: round(fmean(sum(o.volumes[m] for m in members) for o in good))
-            for unit, members in units.items()
-        }
-        queues = {
-            line: fmean(v for o in good if (v := o.queues.get(line)) is not None)
-            for line in good[0].queues
-            if any(o.queues.get(line) is not None for o in good)
-        }
+        seed = TRUTH_SEEDS[period.period_id]
+        truth = simulate_period(setup, truth_types, scenario, config.queue_points, seed, sumo)
+        if truth.status != "succeeded":
+            sys.exit(f"la verdad no se pudo simular en {period.period_id}: {truth.reason}")
+        volumes = {unit: sum(truth.volumes[m] for m in members) for unit, members in units.items()}
+        queues = {line: v for line, v in truth.queues.items() if v is not None}
         periods.append(period.model_copy(update={"volumes": volumes, "queues": queues}))
-        print(f"verdad {period.period_id}: {len(good)} semillas, colas {queues}", flush=True)
+        print(f"verdad {period.period_id} (semilla {seed}): colas {queues}", flush=True)
     truth_s = time.perf_counter() - started
     observations = draft.model_copy(update={"periods": periods, "volume_units": units})
     path = workspace / "observaciones_verdad.json"
@@ -164,6 +150,11 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
             total += ((values[f"{vclass}.{attribute}"] - true) / span) ** 2
         return total**0.5
 
+    def rank(index: int) -> int:
+        """Puesto del candidato entre todos, del más cercano a la verdad al más lejano."""
+        order = sorted((distance(c["values"]), i) for i, c in candidates.items())
+        return [i for _, i in order].index(index) + 1
+
     # Piso de ruido: la verdad, simulada con las semillas de la calibración, frente a lo observado
     # (que salió de otras semillas). Ningún candidato debería quedar muy por debajo de este piso:
     # si queda, la calibración está ajustando el azar de SUMO y no los parámetros.
@@ -182,28 +173,44 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     floor = candidate_result(0, TRUTH, observations, config, floor_runs)
     initial = candidates[0]
     best = candidates.get(result.best) if result.best is not None else None
+    lowest = candidates.get(result.lowest) if result.lowest is not None else None
     report = {
         "schema_version": "1.0.0",
         "created_at": datetime.now(UTC).isoformat(),
         "kind": "humo" if arguments.humo else "ensayo",
         "truth": {f"{c}.{a}": v for (c, a), v in TRUTH.items()},
-        "truth_seeds": list(seeds),
+        "truth_seeds": {p.period_id: TRUTH_SEEDS[p.period_id] for p in observations.periods},
         "calibration_folder": result.folder,
         "candidates": result.candidates,
         "runs": result.runs,
         "failed_runs": result.failed_runs,
         "initial": {"score": initial["score"], "distance": distance(initial["values"])},
-        "best": None
+        "chosen": None
         if best is None
-        else {"index": best["index"], "score": best["score"], "distance": distance(best["values"])},
-        "ranking_by_distance_of_best": None
-        if best is None
-        else sorted((distance(c["values"]), i) for i, c in candidates.items()).index(
-            (distance(best["values"]), best["index"])
-        )
-        + 1,
+        else {
+            "index": best["index"],
+            "score": best["score"],
+            "distance": distance(best["values"]),
+            "rank_by_distance": rank(best["index"]),
+        },
+        "lowest": None
+        if lowest is None
+        else {
+            "index": lowest["index"],
+            "score": lowest["score"],
+            "distance": distance(lowest["values"]),
+            "rank_by_distance": rank(lowest["index"]),
+        },
+        "noise_band": result.noise_band,
+        "equivalents": [
+            {"index": i, "score": candidates[i]["score"], "rank_by_distance": rank(i)}
+            for i in result.equivalents
+        ],
+        "nearest_to_truth": min(candidates, key=lambda i: distance(candidates[i]["values"])),
+        "warnings": result.warnings,
         "floor": {
             "score": floor.score,
+            "volume_weighted": floor.volume_weighted_error,
             "volume": floor.volume_mean_relative_error,
             "queue": floor.queue_mean_abs_error_veh,
         },

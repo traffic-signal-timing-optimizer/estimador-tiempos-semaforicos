@@ -77,5 +77,10 @@ def run_calibrate(arguments: argparse.Namespace, workspace: Path) -> int:
         progress=progress,
     )
     emit(with_exit(result.model_dump(mode="json"), 0))
-    say(f"Calibración publicada en {result.folder}: mejor candidato {result.best}")
+    say(
+        f"Calibración publicada en {result.folder}: elegido el candidato {result.best}"
+        f" (equivalentes dentro del ruido: {result.equivalents})"
+    )
+    for warning in result.warnings:
+        say(f"Aviso: {warning}")
     return 0
