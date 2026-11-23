@@ -14,6 +14,9 @@ validación»; HU05; QA11 y QA12) y lo que aprobó el PO en DEV23 F0:
     mismo que uno de 300. El error relativo medio y el GEH se informan como datos aparte;
   - cola al terminar el rojo, por acceso y periodo, con el error absoluto en vehículos.
   Se combinan en una puntuación con pesos fijados antes de mirar los resultados.
+- **Rango en vez de valor (acordado con el PO tras el ensayo sin saturar):** cada parámetro se
+  informa con el rango de los equivalentes. Si ese rango cubre más de la mitad del rango de
+  búsqueda, el parámetro queda «no identificado con estos datos» (``parameter_ranges``).
 - **Empate dentro del ruido (P3):** los candidatos cuya puntuación no se aleja del más bajo más
   que la variación de la puntuación entre realizaciones son **equivalentes**; entre ellos se
   elige el más cercano a los valores iniciales (``choose``).
@@ -42,6 +45,7 @@ __all__ = [
     "Choice",
     "Criteria",
     "DemandFlow",
+    "ParameterRange",
     "ParameterSpec",
     "QueuePoint",
     "QueueSummary",
@@ -51,6 +55,7 @@ __all__ = [
     "distance_to_initial",
     "ent2_issues",
     "geh",
+    "parameter_ranges",
     "parameter_table",
     "queue_summary",
     "sample_candidates",
@@ -393,3 +398,39 @@ class CalibrationObservations(FrozenModel):
     el reparto entre carriles lo hace la herramienta y no es un dato medido (hallazgo de F3)."""
     periods: list[CalibrationPeriod] = Field(min_length=1)
     sources: dict[str, str]
+
+
+IDENTIFIED_SHARE = 0.5
+"""Un parámetro está identificado si sus equivalentes cubren a lo más la mitad del rango buscado."""
+
+
+class ParameterRange(FrozenModel):
+    """El rango de un parámetro entre los candidatos equivalentes y si quedó identificado."""
+
+    parameter: str
+    low: float
+    high: float
+    share_of_search: float
+    identified: bool
+
+
+def parameter_ranges(
+    equivalents: Sequence[Mapping[tuple[str, str], float]], specs: Sequence[ParameterSpec]
+) -> list[ParameterRange]:
+    """Rango de cada parámetro entre los equivalentes. Sin equivalentes, lista vacía."""
+    if not equivalents:
+        return []
+    ranges: list[ParameterRange] = []
+    for spec in specs:
+        values = [candidate[spec.vehicle_class, spec.attribute] for candidate in equivalents]
+        share = (max(values) - min(values)) / (spec.max - spec.min)
+        ranges.append(
+            ParameterRange(
+                parameter=f"{spec.vehicle_class}.{spec.attribute}",
+                low=min(values),
+                high=max(values),
+                share_of_search=round(share, 3),
+                identified=share <= IDENTIFIED_SHARE,
+            )
+        )
+    return ranges

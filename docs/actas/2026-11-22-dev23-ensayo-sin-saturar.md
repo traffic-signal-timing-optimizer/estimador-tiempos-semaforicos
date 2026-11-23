@@ -53,3 +53,13 @@ Escrito para: el Product Owner, que pidió repetir el ensayo con una demanda que
   - `ensayo/`: incluye `ensayo.json`, las observaciones de la verdad, las corridas, la bitácora y `resultado.json`;
   - `ensayo.log`.
 - El guion del sondeo es `datos/evidencia/dev23-sin-saturar/sondeo_escalas.py`.
+
+## 6. Decisión del PO y cambio hecho (2026-11-23)
+
+- **Decisión del PO:** «de acuerdo, repórtalo como rango».
+- **Cambio hecho:** el resultado de `calibrate run` publica, para cada parámetro, el rango entre los equivalentes y la parte del rango de búsqueda que cubre. Si cubre más de la mitad, queda **«no identificado con estos datos»**.
+- **Con este ensayo:**
+  - `tau`: de 1,276 a 1,489, cubre el 30 % → identificado;
+  - `minGap`: cubre el 57 % → no identificado;
+  - `accel`: cubre el 62 % → no identificado.
+- **Pruebas:** 1 nueva. Batería: 5 722 pasan y 1 se omite. Registro en `datos/evidencia/dev23-sin-saturar/puerta_codigo_rangos.log`.

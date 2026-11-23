@@ -81,6 +81,9 @@ def run_calibrate(arguments: argparse.Namespace, workspace: Path) -> int:
         f"Calibración publicada en {result.folder}: elegido el candidato {result.best}"
         f" (equivalentes dentro del ruido: {result.equivalents})"
     )
+    for item in result.ranges:
+        state = "identificado" if item["identified"] else "no identificado con estos datos"
+        say(f"{item['parameter']}: de {item['low']} a {item['high']} ({state})")
     for warning in result.warnings:
         say(f"Aviso: {warning}")
     return 0

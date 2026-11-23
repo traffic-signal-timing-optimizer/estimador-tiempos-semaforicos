@@ -55,6 +55,7 @@ from semaforo.dominio.calibration import (
     QueuePoint,
     choose,
     distance_to_initial,
+    parameter_ranges,
     queue_summary,
     sample_candidates,
     score,
@@ -346,6 +347,7 @@ class CalibrationResult(FrozenModel):
     lowest: int | None
     noise_band: float | None
     equivalents: list[int]
+    ranges: list[dict[str, object]]
     warnings: list[str]
     folder: str
 
@@ -459,10 +461,18 @@ def run_calibration(  # noqa: PLR0913  (cada opción va por nombre; un recorrido
         )
     if band is None and lowest is not None:
         warnings.append("con menos de 3 semillas no se puede medir el ruido: no hay empates")
+    ranges = [
+        r.model_dump(mode="json")
+        for r in parameter_ranges(
+            [] if choice is None else [candidates[i] for i in choice.equivalents],
+            config.parameters,
+        )
+    ]
     selection: dict[str, object] = {
         "lowest": None if choice is None else choice.lowest,
         "noise_band": band,
         "equivalents": [] if choice is None else list(choice.equivalents),
+        "ranges": ranges,
         "warnings": warnings,
     }
     folder = _publish_result(
@@ -480,6 +490,7 @@ def run_calibration(  # noqa: PLR0913  (cada opción va por nombre; un recorrido
         lowest=None if choice is None else choice.lowest,
         noise_band=band,
         equivalents=[] if choice is None else list(choice.equivalents),
+        ranges=ranges,
         warnings=warnings,
         folder=folder.relative_to(workspace).as_posix(),
     )

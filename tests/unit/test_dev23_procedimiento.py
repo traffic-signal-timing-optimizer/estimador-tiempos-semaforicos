@@ -39,6 +39,7 @@ from semaforo.dominio.calibration import (
     ScoreWeights,
     choose,
     distance_to_initial,
+    parameter_ranges,
     queue_summary,
     score,
     volume_summary,
@@ -304,3 +305,17 @@ def test_noise_band_holds_out_each_seed_as_the_observation() -> None:
     assert band > 0
     few = {(0, "P1", s): _outcome(50, 8.0) for s in (1, 2)}
     assert noise_band(0, observations, config, few) is None
+
+
+def test_each_parameter_is_reported_as_the_range_of_the_equivalents() -> None:
+    """Acordado tras el ensayo sin saturar: rango, e identificado solo si es angosto."""
+    config = _config()  # tau de 0.8 a 1.5
+    narrow = parameter_ranges(
+        [{("passenger", "tau"): 1.28}, {("passenger", "tau"): 1.49}], config.parameters
+    )
+    assert (narrow[0].low, narrow[0].high, narrow[0].identified) == (1.28, 1.49, True)
+    wide = parameter_ranges(
+        [{("passenger", "tau"): 0.85}, {("passenger", "tau"): 1.45}], config.parameters
+    )
+    assert not wide[0].identified
+    assert parameter_ranges([], config.parameters) == []
