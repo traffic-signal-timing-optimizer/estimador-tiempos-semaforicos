@@ -57,3 +57,14 @@ La tarea depende de DEV23 (calibración), que espera los videos. Este conjunto s
 - **Especificación:** `docs/dev24/especificacion-principal-provisional.json`.
 - **Bitácoras y registro del tramo:** `datos/evidencia/dev24-provisional/`.
 - **Resultado del tramo:** se agrega al terminar (sección 6).
+
+## 6. Resultado del primer tramo (02:02 a 10:00)
+
+- **Etiquetados:** 55 de 112 escenarios, todos de entrenamiento. Los 55 tienen plan de referencia y ninguno tuvo problemas de evidencia.
+- **Cortado por la hora:** `P2-N080-V02-S01`. Sus corridas sin terminar no quedaron anotadas y se repiten en el próximo tramo.
+- **Tiempo por escenario:** de 2,8 min (35 %) a 13,0 min (100 %), con 4 a la vez. El ritmo coincide con la estimación de la sección 3.
+- **Al terminar:** ningún SUMO quedó abierto, había 4,6 GB de memoria libre y 359 GB de disco. La base de datos no se tocó.
+- **Falta:** 57 escenarios: 13 de entrenamiento, 22 de validación y 22 de prueba. Al mismo ritmo, son **unas 8 o 9 horas**, es decir, un tramo más como el de esta noche.
+- **Cómo seguir:** el mismo comando de la sección 5, con otra hora en `--hasta`. Los escenarios con `resumen.json` se saltan.
+- **Registro:** `datos/evidencia/dev24-provisional/tramo-01.log`.
+- El próximo tramo se lanza cuando el PO lo indique.
