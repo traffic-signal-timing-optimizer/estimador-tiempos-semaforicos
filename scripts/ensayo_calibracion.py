@@ -53,7 +53,7 @@ TRUTH = {
 }
 SCALES = {f"ENS-P{i + 1}": round(1.0 - 0.05 * i, 2) for i in range(8)}
 """Ocho periodos (P4): la demanda sintética de ESC-SINT-001 del 100 % al 65 %, de 5 en 5."""
-TRUTH_SEEDS = {period: 7 + i for i, period in enumerate(SCALES)}
+TRUTH_SEEDS = {f"ENS-P{i + 1}": 7 + i for i in range(20)}
 """Una semilla por periodo, distinta de las de calibración: una sola realización, como en campo."""
 
 
@@ -62,6 +62,10 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     parser.add_argument("workspace", type=Path)
     parser.add_argument("--humo", action="store_true", help="1 periodo y 2 candidatos")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--escalas",
+        help="niveles de demanda separados por comas (por ejemplo 0.3,0.34); uno por periodo",
+    )
     arguments = parser.parse_args()
     workspace = arguments.workspace.resolve()
     shared = workspace / "escenarios" / "caso-001"
@@ -73,7 +77,13 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
     setup = load_setup(workspace, CASE, PROGRAM, PROTOCOL, sumo)
     config = read_calibration(CASE)
     base = json.loads(SCENARIO.read_text(encoding="utf-8"))["request"]["demand"]
-    scales = {"ENS-P1": 1.0} if arguments.humo else SCALES
+    scales = SCALES
+    if arguments.escalas:
+        scales = {
+            f"ENS-P{i + 1}": float(value) for i, value in enumerate(arguments.escalas.split(","))
+        }
+    if arguments.humo:
+        scales = dict(list(scales.items())[:1])
     draft = CalibrationObservations(
         case_id=setup.case.case_id,
         case_version=setup.case.case_version,
@@ -179,6 +189,7 @@ def main() -> None:  # noqa: PLR0915  (un ensayo de principio a fin, en orden)
         "created_at": datetime.now(UTC).isoformat(),
         "kind": "humo" if arguments.humo else "ensayo",
         "truth": {f"{c}.{a}": v for (c, a), v in TRUTH.items()},
+        "scales": scales,
         "truth_seeds": {p.period_id: TRUTH_SEEDS[p.period_id] for p in observations.periods},
         "calibration_folder": result.folder,
         "candidates": result.candidates,
