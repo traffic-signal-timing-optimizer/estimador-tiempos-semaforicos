@@ -68,3 +68,25 @@ La tarea depende de DEV23 (calibración), que espera los videos. Este conjunto s
 - **Cómo seguir:** el mismo comando de la sección 5, con otra hora en `--hasta`. Los escenarios con `resumen.json` se saltan.
 - **Registro:** `datos/evidencia/dev24-provisional/tramo-01.log`.
 - El próximo tramo se lanza cuando el PO lo indique.
+
+## 7. Segundo tramo: los 112 terminados
+
+- **Orden del PO (2026-11-23):** «lanza el siguiente tramo restante». Se lanzó a las 15:50, sin hora de corte, y terminó a las 00:59 del 2026-11-24. Registro: `datos/evidencia/dev24-provisional/tramo-02.log`.
+- **El código ya incluía el commit `a7ad56e`**, con el manual de la demostración. Los guiones de DEV24 no cambiaron y no había cambios sin guardar.
+- **Resultado:** 112 de 112 escenarios etiquetados. **109 tienen plan de referencia** y ninguno tuvo problemas de evidencia.
+
+| Parte | Escenarios | Con referencia | Sin referencia |
+|---|---|---|---|
+| Entrenamiento | 68 | 68 | 0 |
+| Validación | 22 | 21 | 1: `P1-N085-V02-S01` |
+| Prueba | 22 | 20 | 2: `P3-N100-V02-S01` y `P3-N095-V01-S01` |
+
+- **Por qué 3 quedaron sin referencia:** el motivo es `no_eligible_finalist`.
+  - En los tres escenarios, ninguno de los 3 finalistas cumplió la regla `selection-1.2.0` al repetirlo con 13 semillas, porque tuvo más de 3 colapsos.
+  - Los tres son de demanda alta (85 % a 100 %). Ahí el escenario de SUMO es sensible a la semilla, como ya se vio en DEV16 y DEV20.
+  - No es un error. La regla dice no poner etiqueta antes que poner una dudosa. Esos 3 escenarios no sirven para entrenar ni para medir el modelo contra una referencia.
+- **Al terminar:** ningún SUMO quedó abierto, había 4,2 GB de memoria libre y 316 GB de disco. La base de datos no se tocó.
+- **Siguiente (espera el OK del PO):**
+  1. carga en la base y conciliación, en una sola reconstrucción (D10);
+  2. inspección y acta de cierre de DEV24;
+  3. DEV25.
