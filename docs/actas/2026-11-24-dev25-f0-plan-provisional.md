@@ -46,6 +46,131 @@ DEV25 elige el estimador del caso con el conjunto principal (documento 02: «apl
 - **Seleccionar:** 21 escenarios × 3 planes × 13 semillas = **819 simulaciones**, menos las repetidas si dos candidatos proponen el mismo plan. Con el ritmo de DEV24, **de 40 a 70 minutos**.
 - **Disco:** unos 2 GB.
 
-## 4. Revisión previa de DEV24 (punto 1)
+## 4. Revisión previa de DEV24 (punto 1): sin problemas
 
-Se agrega con su resultado en la sección 5, antes de entrenar.
+- **Guion y resultado:**
+  - `datos/evidencia/dev24-provisional/revision_previa_dev25.py`;
+  - `datos/evidencia/dev24-provisional/revision-previa-dev25.json`.
+  Solo lee: no escribe nada fuera de su resultado. Tardó 16 minutos.
+- **Qué comprobó:**
+  - están los 112 escenarios y la partición tiene los mismos;
+  - ninguna familia quedó repartida entre dos partes (34 / 11 / 11 familias);
+  - cada escenario tiene su resumen, con la misma parte que la partición, 162 simulaciones, el protocolo y el menú de DEV24, y la evidencia correcta;
+  - cada etiqueta es de su escenario, del protocolo de DEV24, y su estado coincide con su plan;
+  - **la búsqueda de cada uno de los 112 se verificó contra su bitácora, sus entradas y sus corridas** (`verify_search_evidence`, sin volver a medir).
+- **Resultado:** 0 problemas.
+  - Entrenamiento: 68 escenarios con referencia.
+  - Validación: 21 con referencia y 1 sin ella.
+  - Prueba: 20 con referencia y 2 sin ella.
+- **Código de las etiquetas:** 55 escenarios se hicieron con el commit `7a42a04` y 57 con `a7ad56e`, los dos sin cambios sin guardar. Entre esos commits solo cambiaron dos documentos (el acta y el manual de la demostración). El código que etiqueta es el mismo.
+
+## 5. Conjunto y entrenamiento
+
+- **Conjunto:** `derivados/conjuntos/caso-001/20261124T080407Z_4ad931d0` (`dataset-080ac0ffd999dc32`), con el guion `scripts/dev25_conjunto.py` (commit `030bd13`).
+  - 68 filas de entrenamiento y 21 de validación.
+  - 1 excluida: `P1-N085-V02-S01`, sin referencia.
+  - Ninguna de prueba.
+  - Entradas: 115 del vector y 4 del resumen. Salidas: t1, t3, t5 y t7.
+- **Mediana** (`model train --algorithm median`): `model-median-98e72cebe1adbf12`, en `derivados/entrenamientos/caso-001/20261124T080420Z_fa0095e4`.
+  - Verdes: t1 = 88, t3 = 34, t5 = 29,5 y t7 = 10 s.
+  - En DEV16 eran otros, con un ciclo de 202 s.
+  - Error medio en entrenamiento: 8,17 s.
+- **XGBoost** (`model train --algorithm xgboost`): `training-800a58f790600835`, en `derivados/entrenamientos/caso-001/20261124T080430Z_b031d4f1`.
+  - Error medio en entrenamiento: 5,88 s.
+  - **Validación cruzada, solo con entrenamiento:**
+
+| Configuración | Error medio de los 4 tramos (s) |
+|---|---|
+| Mejor de las 12 (`d2-n050-vector_summary`) | 8,34 |
+| Elegida (`d2-n050-vector`, la más simple dentro de 0,5 s) | 8,38 |
+| Peor de las 12 | 8,69 |
+| **Mediana, en los mismos bloques** | **8,34** |
+
+- **Hallazgo H1:** **XGBoost no predice la etiqueta mejor que la mediana**, ni siquiera con 68 escenarios.
+  - Las 12 configuraciones quedan dentro de 0,35 s entre sí, y la mejor empata con la mediana.
+  - **Lectura probable:** la etiqueta (el mejor de 41 planes sorteados) tiene mucho ruido. Muchos planes distintos quedan a menos de 2 s del mejor, así que cuál gana depende en buena parte de la suerte del sorteo y de las semillas, no solo de la demanda. Lo que importa es el desempeño en SUMO, que decide la sección 6.
+
+## 6. Selección en SUMO: gana la mediana
+
+- **Comando:** `model select` con `configs/seleccion/dev25-provisional.json` (commit `8fb2598`).
+  - 63 propuestas, todas admisibles: 21 escenarios × 3 planes.
+  - **819 simulaciones**, todas terminadas y todas cuentan. Tardaron 37 minutos (de 03:06 a 03:43).
+- **Selección:** `selection-e62454548b2cfe4f`, en `derivados/selecciones/caso-001/20261124T084331Z_e806c744`.
+- **Evidencia:** en `datos/evidencia/dev25-provisional/`:
+  - `bitacora.jsonl`;
+  - `seleccion.json` y `seleccion.log`;
+  - `propuestas.json`;
+  - el conjunto, los entrenamientos y los paquetes.
+
+| Criterio (D17 de DEV16) | Mediana | XGBoost | Resuelve |
+|---|---|---|---|
+| 1. Factibilidad tras la corrección | 21 de 21 | 21 de 21 | Siguen los dos |
+| 2. Cobertura | 21 de 21 | 21 de 21 | Siguen los dos |
+| 3. Demora media en SUMO (s/veh) | **59,9** | 70,0 | **Gana la mediana por 10,1 s**, más que el margen de 2 s |
+
+- **Plan actual,** que no compite: 88,1 s/veh.
+- **Propuestas:**
+  - **La mediana propone el mismo plan en los 21 escenarios:** t1 = 88, t3 = 34, t5 = 30 y t7 = 10, con un ciclo de 186 s. La corrección solo redondeó t5, de 29,5 a 30.
+  - **XGBoost propone ciclos de 143 a 191 s.**
+
+**Intervalos del 95 %** (D20: se remuestrean las 11 familias de validación 2 000 veces, con la semilla 16; solo informan):
+
+| A − B | Diferencia media (s/veh) | Intervalo 95 % |
+|---|---|---|
+| XGBoost − mediana | +10,3 | −2,5 a +25,1 (cruza el cero) |
+| Mediana − plan actual | **−28,0** | −47,1 a −10,1 |
+| XGBoost − plan actual | **−17,7** | −27,6 a −11,5 |
+
+**Demora media por escenario (s/veh) y semillas con colapso (de 13):**
+
+| Escenario | Mediana | XGBoost | Plan actual |
+|---|---|---|---|
+| P1-N085-V01 | **62,8** (2) | 77,5 (4) | 87,7 (2) |
+| P1-N095-V01 | 76,1 (2) | **74,6** (2) | 157,0 (5) |
+| P1-N095-V02 | **62,8** (2) | 177,0 (5) | 129,6 (5) |
+| P1-N100-V01 | **54,3** (0) | 129,1 (2) | 96,5 (1) |
+| P1-N100-V02 | **71,3** (3) | 95,8 (5) | 161,9 (5) |
+| P2-N050-V01 | 45,0 (0) | **40,6** (0) | 56,5 (1) |
+| P2-N050-V02 | 40,8 (0) | **38,7** (0) | 53,4 (0) |
+| P2-N070-V01 | 55,8 (1) | **53,5** (2) | 66,2 (0) |
+| P2-N070-V02 | 47,5 (0) | **45,7** (0) | 69,5 (0) |
+| P2-N095-V01 | **108,0** (1) | 122,8 (4) | 197,8 (2) |
+| P2-N095-V02 | **105,5** (1) | 136,6 (4) | 190,1 (0) |
+| P3-N045-V01 | 40,1 (0) | **34,4** (0) | 44,4 (0) |
+| P3-N045-V02 | 37,4 (0) | **35,0** (0) | 48,4 (0) |
+| P3-N055-V01 | **38,0** (0) | 49,5 (5) | 57,6 (3) |
+| P3-N055-V02 | 71,7 (6) | **41,6** (2) | 56,8 (2) |
+| P3-N075-V01 | **54,6** (4) | 59,0 (2) | **54,6** (1) |
+| P3-N075-V02 | **43,7** (1) | 44,4 (1) | 66,2 (3) |
+| P4-N040-V01 | 55,2 (1) | **43,6** (1) | 54,0 (1) |
+| P4-N040-V02 | 41,9 (0) | **40,9** (0) | 47,5 (1) |
+| P4-N075-V01 | 63,7 (2) | **46,9** (0) | 72,3 (1) |
+| P4-N075-V02 | 82,3 (2) | 82,8 (4) | **82,2** (5) |
+
+**Lectura:**
+- **XGBoost le gana a la mediana en 11 de 21 escenarios,** casi todos de demanda baja o media (40 % a 75 %), en general por poco: de 1 a 17 s, y 30 s en P3-N055-V02.
+- **Pierde por mucho cuando Javier Prado está muy cargado,** en P1 y P2 al 85-100 %: hasta 114 s/veh más, con más colapsos. Esas pérdidas grandes deciden la media.
+- **Los dos modelos le ganan al plan actual,** y los dos intervalos quedan enteros por debajo de cero. La mediana gana con un solo plan fijo de 186 s: **su ventaja viene de ser un mejor plan fijo, no de adaptarse a la demanda.** Es lo mismo que se vio en DEV16 y DEV20.
+- Entre la mediana y XGBoost, el intervalo cruza el cero: con 11 familias, la ventaja de la mediana no es segura.
+- **Es comparación de desarrollo,** con los autos sin calibrar. No es la prueba final (DEV26).
+
+## 7. Paquetes (D5)
+
+| Modelo | Paquete | Carpeta | `model verify` |
+|---|---|---|---|
+| Mediana | `bundle-median-e30c542da844cb78` (borrador) | `derivados/paquetes/caso-001/20261124T084400Z_aeb555e4` | válido |
+| XGBoost | `bundle-xgboost-3cd01bf49cdbe34f` (borrador) | `derivados/paquetes/caso-001/20261124T084403Z_3220625e` | válido |
+
+- **No se congelaron ni se activaron.** `model active` sigue diciendo «No hay modelo activo para este caso».
+- **Efecto que hay que saber (H2):** sin modelo activo, `plan estimate` usa por defecto la mediana más reciente compatible. **Desde ahora, en `datos/`, esa es la mediana de DEV25** (ciclo de 186 s), y ya no la de DEV16 (202 s).
+  - La demostración del asesor no cambia: usa su propia carpeta, `datos/demo-asesor`, con las copias de DEV16.
+  - Para que la demostración use los modelos nuevos hay que copiar estos dos paquetes a esa carpeta. Lo decide el PO.
+
+## 8. Lo que queda (con el OK del PO)
+
+1. **Cierre de DEV24 y DEV25 provisionales:** inspección contra la documentación y acta de cierre.
+2. **Una sola carga en la base, con su conciliación.** Incluye los 112 escenarios con sus etiquetas, el conjunto, los dos entrenamientos, la selección y los dos paquetes.
+3. **Decisiones del PO:**
+   - si la demostración usa los modelos nuevos;
+   - qué hacer con el hallazgo H1: una etiqueta tan ruidosa limita lo que cualquier modelo puede aprender. Las opciones son más semillas o un presupuesto de planes mayor en la búsqueda, o aceptar la mediana como estimador.
+4. Cuando haya calibración (DEV23 F4): repetir DEV24 y DEV25 con el mismo procedimiento y congelar.
