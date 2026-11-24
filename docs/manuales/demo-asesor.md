@@ -21,8 +21,11 @@ Conviene decirlo al empezar, en vez de esperar a que pregunte:
 
 1. **Los datos son sintéticos.** La demanda sale del supuesto del PO del 31 de octubre de 2026 y de sus variaciones. Los videos todavía no se procesan.
 2. **SUMO todavía no está calibrado** con datos reales. Usa los valores iniciales de los autos (DEV23 espera los videos).
-3. **El modelo de esta demostración es XGBoost, entrenado con los 40 escenarios de DEV16.** En DEV16, el modelo elegido fue la mediana, que propone **siempre el mismo plan**. Para la demostración se usa XGBoost porque **sí cambia el plan según la demanda**, y eso es lo que se quiere mostrar.
-4. **Ya se está construyendo un conjunto mucho más grande:** 112 escenarios, del 35 % al 100 % de la demanda (DEV24). Van 55 etiquetados. Con él, en DEV25, se vuelve a entrenar y a elegir el modelo.
+3. **El modelo de esta demostración es XGBoost, entrenado con los 40 escenarios de DEV16.** En DEV16, el modelo elegido fue la mediana, que propone **siempre el mismo plan**. Para la demostración se usa XGBoost porque **sí cambia el plan según la demanda**, y eso es lo que se quiere mostrar. Además, es el que tiene comparación en SUMO (DEV20, paso 6).
+4. **Ya se armó un conjunto mucho más grande y se volvió a elegir el modelo, de forma provisional:**
+   - **DEV24:** 112 escenarios, del 35 % al 100 % de la demanda, todos etiquetados; 109 tienen un «mejor plan» de referencia.
+   - **DEV25:** con 68 de esos escenarios se volvió a entrenar, y con otros 21 se eligió. **Volvió a ganar la mediana** (paso 6).
+   - Todo es provisional: ningún modelo quedó congelado ni activado, y la base de datos no cambió.
 5. **Los 23 a 28 s/veh menos de demora son una comparación de desarrollo, no la prueba final.** La prueba final es DEV26, con escenarios que el modelo nunca vio.
 
 ## 3. Antes de la reunión (5 minutos)
@@ -168,7 +171,7 @@ Después de cada uno puedes escribir `Ver-Informe` para abrir su informe.
 
 - En la punta de la mañana baja Javier Prado de oeste a este (1 289 frente a 2 007). El modelo **acorta la flecha (t3) de 44 a 28 s** y el ciclo baja a 211 s.
 - Con menos vehículos en total, el ciclo es más corto. Con Los Frutales cargado, el ciclo baja a 173 s.
-- **Una limitación que conviene decir antes de que la vea el asesor:** con Los Frutales cargado, el verde de Los Frutales (t5) **no sube** (40 s). Lo que hace el modelo es acortar todo el ciclo, y la parte de Los Frutales queda casi igual (23 % frente a 22 %). Aprendió con pocos ejemplos, de solo 40 escenarios. Para eso es el conjunto de 112 de DEV24.
+- **Una limitación que conviene decir antes de que la vea el asesor:** con Los Frutales cargado, el verde de Los Frutales (t5) **no sube** (40 s). Lo que hace el modelo es acortar todo el ciclo, y la parte de Los Frutales queda casi igual (23 % frente a 22 %). Aprendió con pocos ejemplos, de solo 40 escenarios. Con los 112 de DEV24 se volvió a entrenar (DEV25), pero XGBoost tampoco logró superar a la mediana. Lo explica el paso 6.
 
 ### Paso 5. Mostrar que no responde cualquier cosa
 
@@ -216,6 +219,23 @@ Start-Process "datos\reportes\comparaciones\caso-001\20261120T142927Z_f8262afd\i
 - **Webster** no aplica: en todos los escenarios da un ciclo menor que los 120 s que admite el cruce.
 - **Recordar el punto 5 de la sección 2:** es una comparación de desarrollo. La respuesta de la tesis sale de DEV26.
 
+**Lo más reciente: DEV25, con el conjunto grande (provisional).** No tiene informe en el navegador; se cuenta con esta tabla. Se entrenó de nuevo con 68 escenarios y se simularon en SUMO 21 escenarios de validación, con 13 semillas cada uno: 819 simulaciones, sin ningún fallo.
+
+| Plan | Demora promedio por vehículo |
+|---|---|
+| **Mediana (elegida otra vez)** | **59,9 s** |
+| XGBoost entrenado con los 112 escenarios | 70,0 s |
+| Plan actual del cruce | 88,1 s |
+
+**Qué explicar:**
+
+- **Los dos modelos vuelven a superar al plan actual.** Con la mediana, cada vehículo espera unos 28 s menos (intervalo del 95 %: de 10 a 47 s menos).
+- **XGBoost se adapta a la demanda:** le gana a la mediana en 11 de 21 escenarios, casi todos con tráfico bajo o medio. Pero con Javier Prado muy cargado se equivoca mucho, y por eso pierde en el promedio.
+- **Esa ventaja de la mediana no es segura:** con estos datos, el margen de duda incluye que XGBoost sea igual o mejor.
+- **Hallazgo:** en muchos escenarios, varios planes distintos quedan casi empatados en SUMO. El «mejor plan» que se usa para enseñar cambia por detalles al azar, y eso pone un techo a lo que cualquier modelo puede aprender. Es el siguiente punto por resolver.
+- **Por qué la demostración sigue con el XGBoost de DEV16:** es el que tiene la comparación completa en SUMO de DEV20, con 5 alternativas. Los modelos de DEV25 todavía son borradores.
+- El detalle está en `docs\actas\2026-11-24-dev25-f0-plan-provisional.md`.
+
 ### Paso 7 (opcional). Que el asesor proponga su propia demanda
 
 1. Haz una copia de una solicitud con otro nombre:
@@ -243,7 +263,10 @@ Demanda de 15 min:      →      1. Revisa la solicitud y el dominio   →    Es
    camión)                        ciclo de 120 a 240 s, enteros            Informe HTML y registro
 ```
 
-Y aparte: **el beneficio se mide simulando en SUMO** (DEV20: unos 23 a 28 s/veh menos que el plan actual, en desarrollo).
+Y aparte: **el beneficio se mide simulando en SUMO.** En desarrollo:
+
+- **DEV20:** unos 23 a 28 s/veh menos que el plan actual.
+- **DEV25:** unos 28 s/veh menos con la mediana, en 21 escenarios de validación.
 
 ## 6. Dónde quedan los archivos
 
@@ -254,6 +277,7 @@ Y aparte: **el beneficio se mide simulando en SUMO** (DEV20: unos 23 a 28 s/veh 
 | Cada consulta: `solicitud.json`, `respuesta.json` y `manifiesto.json` | `datos\demo-asesor\derivados\consultas\caso-001\<fecha>_<código>\` |
 | Informes de las consultas | `datos\demo-asesor\reportes\informes\consulta\caso-001\<fecha>_<código>\index.html` |
 | Informe de la comparación en SUMO (DEV20) | `datos\reportes\comparaciones\caso-001\20261120T142927Z_f8262afd\informe.html` |
+| Resultado de DEV25 (provisional) | `docs\actas\2026-11-24-dev25-f0-plan-provisional.md` |
 
 Todo eso está dentro de `datos\`, que **no se sube a GitHub**. La carpeta `demo-asesor` no forma parte de los resultados del proyecto ni de la base de datos.
 
@@ -265,6 +289,8 @@ Haz los pasos 1 a 6 una vez el día anterior. Cada consulta crea una carpeta nue
 
 - No uses `--workspace datos` ni quites `--workspace $demo`. Las consultas se publicarían entre los datos del proyecto y quedarían pendientes de cargar en la base.
 - No edites los archivos de `datos\demo-asesor\derivados\`.
+- No copies a `datos\demo-asesor` los modelos nuevos de DEV25. `--model xgboost` usa el XGBoost más reciente de la carpeta, así que los planes dejarían de coincidir con las tablas de este manual.
+- Desde DEV25, una consulta con `--workspace datos` y sin modelo activo usa la mediana nueva: ciclo de 186 s, el mismo para cualquier demanda. Es otra razón para usar siempre `--workspace $demo`.
 - No abras ni muestres los videos de campo: tienen personas y placas (Ley N.° 29733).
 
 ## 9. Si algo falla
