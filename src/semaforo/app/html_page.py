@@ -59,6 +59,7 @@ _TAGS: Final = frozenset(
         "caption",
         "code",
         "dd",
+        "details",
         "div",
         "dl",
         "dt",
@@ -74,6 +75,7 @@ _TAGS: Final = frozenset(
         "p",
         "section",
         "span",
+        "summary",
         "table",
         "tbody",
         "td",
@@ -129,6 +131,11 @@ dt{font-weight:600}
 dd{margin:0}
 .nota{color:var(--mute)}
 .alerta{border:2px solid var(--bad);padding:.25rem 1rem;margin:1rem 0}
+td.luz{text-align:center;font-weight:600;white-space:nowrap}
+td.verde{background:#c9ecd4;color:#0b3d1c}td.ambar{background:#fbe3a6;color:#4a3000}
+td.rojo{background:#f6cccd;color:#5c0d10}
+details{margin:1rem 0}summary{cursor:pointer;font-weight:600}
+.resumen{font-size:1.05rem}
 """
 
 

@@ -50,7 +50,7 @@ function Pedir-Plan($nombre) {
 }
 function Ver-Informe {
     $consulta = (Get-ChildItem "$demo\derivados\consultas\caso-001" | Sort-Object Name | Select-Object -Last 1).FullName
-    & $py -m semaforo report query --query $consulta --workspace $demo
+    & $py -m semaforo report query --query $consulta --case $caso --workspace $demo
     $informe = (Get-ChildItem "$demo\reportes\informes\consulta\caso-001" | Sort-Object Name | Select-Object -Last 1).FullName
     Start-Process "$informe\index.html"
 }
@@ -136,13 +136,25 @@ Carpeta: ...\datos\demo-asesor\derivados\consultas\caso-001\<fecha>_<código>
 Ver-Informe
 ```
 
-Se abre una página con:
+Se abre una página escrita para alguien que conoce el cruce pero no la herramienta. Recórrela de arriba abajo:
 
-- el estado;
-- la demanda pedida, movimiento por movimiento;
-- la tabla **«Propuesta del modelo y plan final, por tramo»**, con lo que dijo el modelo, lo que quedó después de las reglas y la diferencia.
+1. **Título y estado.** El título dice el cruce. «Corregida» significa que las reglas ajustaron lo que propuso el modelo; en esta solicitud, solo lo redondearon a segundos enteros.
+2. **Por qué.** Explica en una frase el ajuste: el modelo propuso, por ejemplo, 99,7 s y el semáforo trabaja en segundos enteros.
+3. **En resumen.** El ciclo y el verde de cada sentido, al lado de lo que da hoy el plan actual. Es lo primero que conviene leer en voz alta.
+4. **Tiempos sugeridos.** Esta es la tabla con **los tiempos que sugiere el modelo**, tramo por tramo. Para cada tramo dice:
+   - qué pasa (quién tiene verde, quién ámbar, o si todo está en rojo);
+   - en qué segundos del ciclo va;
+   - cuánto dura en el plan sugerido y cuánto en el plan actual;
+   - qué propuso el modelo. Los tramos de ámbar y de todo rojo dicen «no lo propone: fijo del cruce»;
+   - qué ajustaron las reglas.
+5. **Verde, ámbar y rojo de cada sentido.** Una tabla con los tres tiempos de cada sentido, que suman el ciclo, y una franja de colores. La franja muestra la luz de cada sentido en cada tramo, de izquierda a derecha.
+6. **Demanda pedida.** Primero, el total por entrada del cruce. Después, el detalle por movimiento, con autos, motos, buses y camiones en porcentaje.
+7. **Tiempo de cálculo.** Cuánto tardó la computadora: unas 12 milésimas de segundo. No es dinero.
+8. **Modelo usado.** El nombre del modelo y la carpeta donde está guardado.
+9. **Datos técnicos.** Van plegados: solo sirven para comprobar que la consulta no cambió.
+10. **Palabras de esta página.** Qué significan ciclo, tramo, ámbar, todo rojo y las demás.
 
-La misma página aclara que una consulta **no muestra demora ni colas**, porque no se simula. Eso se ve en el paso 6.
+La misma página aclara que una consulta **no dice cuánto esperarán los vehículos**, porque no se simula. Eso se ve en el paso 6.
 
 ### Paso 4. Cambiar la demanda y ver que el plan cambia
 
@@ -305,6 +317,7 @@ Haz los pasos 1 a 6 una vez el día anterior. Cada consulta crea una carpeta nue
 | `INPUT_SCHEMA` al usar tu propia solicitud (paso 7) | El archivo quedó con una coma o una comilla de menos | Vuelve a copiarlo desde `1-trafico-de-hoy.json` y cambia solo los números |
 | `invalid_input` | La solicitud dice otro caso u otra versión, o le faltan movimientos | Usa una de las 4 solicitudes de ejemplo |
 | `Error PATH_NOT_ALLOWED` en el paso 3 | El informe no encontró la consulta | Ejecuta primero `Pedir-Plan` y después `Ver-Informe` |
+| El informe dice «genere el informe con --case» o muestra `jp_este_oeste` en vez del nombre de la calle | Se pegó una versión antigua del bloque de la sección 3, o falta `datos\casos\caso-001\nombres.json` | Vuelve a pegar el bloque de la sección 3; si sigue igual, avisa al equipo técnico |
 | Las letras salen raras (`diagn�stico`) | Falta la línea `$env:PYTHONIOENCODING` | Vuelve a pegar el bloque de la sección 3 |
 
 ## 10. Volver a armar la carpeta de la demostración (solo si se perdió)

@@ -93,10 +93,59 @@ def test_the_query_page_shows_the_original_and_the_final_plan(tmp_path: Path) ->
         original_variable_durations_s={"s1": 33.4, "s4": 22.0},
     )
     html = render_query(read_query(folder), NOW)
-    assert "33.4" in html and "30.0" in html and "-3.4" in html  # s1: propuesta, final, cambio
-    assert "igual" in html  # s4 no cambió
-    assert "fijo" in html  # los ámbares los pone el caso
-    assert "Ciclo del plan final: 60.0 s" in html
+    assert "33,4" in html and ">30<" in html and "-3,4 s" in html  # s1: propuesta, final, cambio
+    assert ">ninguno<" in html  # s4 no cambió
+    assert "fijo del cruce" in html  # los ámbares los pone el caso
+    assert "Ciclo: 60 s." in html
+    assert "genere el informe con --case" in html  # sin el caso, lo dice
+
+
+def write_names(case_dir: Path, **changes: object) -> None:
+    names: dict[str, Any] = {
+        "schema_version": "1.0.0",
+        "case_id": CASE_ID,
+        "case_version": "1.0.0",
+        "intersection": "Calle Norte con Calle Este",
+        "local_time": {"label": "hora local", "utc_offset_h": -5},
+        "approaches": {"N": "Calle Norte, hacia el sur", "E": "Calle Este, hacia el oeste"},
+        "green_groups": {"NS": "Calle Norte", "EW": "Calle Este"},
+        "vehicle_classes": {"car": "Autos", "bus": "Buses"},
+    }
+    names.update(changes)
+    (case_dir / "nombres.json").write_text(json.dumps(names), encoding="utf-8")
+
+
+def test_with_the_case_the_page_says_what_happens_in_each_slot_in_plain_words(
+    tmp_path: Path,
+) -> None:
+    workspace, case_path = workspace_with_case(tmp_path)
+    write_names(case_path.parent)
+    folder = publish(
+        workspace, "corrected", errors=[], original_variable_durations_s={"s1": 29.6, "s4": 22.3}
+    )
+    result = report_query(workspace, folder, NOW, case_path=case_path)
+    html = (workspace / result.index).read_text(encoding="utf-8")
+    assert "Plan de semáforo sugerido: Calle Norte con Calle Este" in html
+    assert "redondearon cada tramo" in html  # el motivo de «Corregida», sin contradecirse
+    assert "Sin avisos ni reglas incumplidas" not in html
+    assert "Verde para Calle Norte" in html and "Ámbar para Calle Norte" in html
+    assert "Todo en rojo" in html
+    # Calle Norte: verde 30, ámbar 3 y rojo 60 - 30 - 3 = 27
+    assert '<td class="num">30</td><td class="num">3</td><td class="num">27</td>' in html
+    assert "Calle Norte, hacia el sur" in html and "Autos (%)" in html
+    assert "(hora local)" in html and "UTC" not in html
+    assert "Tiempo de cálculo" in html and "Costo" not in html
+    assert "s/veh" not in html
+
+
+def test_a_case_or_names_of_another_case_are_refused(tmp_path: Path) -> None:
+    workspace, case_path = workspace_with_case(tmp_path)
+    folder = publish(workspace, "accepted")
+    write_names(case_path.parent, case_id="OTRO")
+    with pytest.raises(DomainError) as caught:
+        report_query(workspace, folder, NOW, case_path=case_path)
+    assert caught.value.code == ErrorCode.INPUT_SCHEMA
+    assert not (workspace / "reportes").exists()
 
 
 def test_hostile_text_in_a_query_is_shown_as_text(tmp_path: Path) -> None:

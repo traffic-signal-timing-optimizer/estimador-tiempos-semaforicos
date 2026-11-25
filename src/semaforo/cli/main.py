@@ -250,6 +250,12 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="carpeta de la consulta (derivados/consultas/<caso>/<fecha>_<huella>)",
     )
+    query_report.add_argument(
+        "--case",
+        type=Path,
+        default=None,
+        help="archivo case.json (opcional): qué pasa en cada tramo, ámbar, rojo y plan actual",
+    )
     for command in (
         doctor,
         receive,
@@ -357,7 +363,11 @@ def _report(arguments: argparse.Namespace, workspace: Path) -> int:
         view = (
             report_build(workspace, Path(arguments.case))
             if arguments.action == "build"
-            else report_query(workspace, Path(arguments.query))
+            else report_query(
+                workspace,
+                Path(arguments.query),
+                case_path=None if arguments.case is None else Path(arguments.case),
+            )
         )
         _emit(_with_exit(view.model_dump(mode="json"), 0))
         _say(f"Informe de {view.kind} publicado: {(workspace / view.index).resolve()}")

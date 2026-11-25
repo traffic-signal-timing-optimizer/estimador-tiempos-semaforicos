@@ -14,10 +14,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from semaforo.app.plan_commands import read_current_program
 from semaforo.app.report_build import collect_build
 from semaforo.app.report_build_view import phase_state, render_build
 from semaforo.app.report_inputs import load_case_inputs, load_data_inputs
-from semaforo.app.report_query_view import STATES, render_query
+from semaforo.app.report_query_view import STATES, QueryViewContext, render_query
 from semaforo.app.reports import (
     INDEX_FILE,
     publish_build_report,
@@ -25,10 +26,12 @@ from semaforo.app.reports import (
     publish_data_report,
     publish_query_report,
 )
+from semaforo.caso.case_names import NAMES_FILE, read_case_names
 from semaforo.caso.case_report_models import ReportStatus
+from semaforo.caso.case_validation import read_case
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import DomainError, ErrorCode
-from semaforo.estimacion.store import QUERIES, read_query
+from semaforo.estimacion.store import QUERIES, QueryManifest, read_query
 from semaforo.trazabilidad.hashing import sha256_bytes
 from semaforo.trazabilidad.store import utc_now
 
@@ -151,12 +154,19 @@ def report_build(workspace: Path, case_path: Path, now: datetime | None = None) 
     return _view("construccion", case.case_id, state, workspace, folder)
 
 
-def report_query(workspace: Path, query: Path, now: datetime | None = None) -> ViewResult:
+def report_query(
+    workspace: Path, query: Path, now: datetime | None = None, case_path: Path | None = None
+) -> ViewResult:
     """Publica la vista de la consulta publicada en ``query``.
+
+    Con ``case_path`` la página dice qué pasa en cada tramo, el ámbar y el rojo de cada sentido y
+    el plan actual de la consulta; con el ``nombres.json`` del caso, además, los nombres de las
+    calles. Sin él, la página se arma con los identificadores.
 
     Raises:
         DomainError: PATH_NOT_ALLOWED si la carpeta no está en ``derivados/consultas``; lo que
-            lanza ``read_query`` (alterada, incompleta o fuera de contrato); TrazabilidadError
+            lanza ``read_query`` (alterada, incompleta o fuera de contrato); INPUT_SCHEMA si el
+            caso o sus nombres son de otro caso o versión que la consulta; TrazabilidadError
             RUN_EXISTS si el informe ya existe.
     """
     published = (workspace / QUERIES).resolve()
@@ -166,9 +176,41 @@ def report_query(workspace: Path, query: Path, now: datetime | None = None) -> V
         )
     moment = utc_now() if now is None else now
     stored = read_query(query)
-    html = render_query(stored, moment)
+    context, case_inputs = _query_context(workspace, stored.manifest, case_path)
+    html = render_query(stored, moment, context)
     inputs = {f"consulta/{name}": digest for name, digest in sorted(stored.manifest.files.items())}
     inputs["consulta"] = query.resolve().relative_to(workspace.resolve()).as_posix()
+    inputs.update(case_inputs)
     folder = publish_query_report(workspace, stored.manifest.case_id, html, inputs, moment)
     state = STATES[stored.response.status][1]
     return _view("consulta", stored.manifest.case_id, state, workspace, folder)
+
+
+def _query_context(
+    workspace: Path, manifest: QueryManifest, case_path: Path | None
+) -> tuple[QueryViewContext, dict[str, str]]:
+    """El caso, sus nombres y el plan actual de la consulta, con las huellas que se usaron."""
+    bundle = (workspace / manifest.bundle_folder).resolve()
+    if case_path is None:
+        return QueryViewContext(bundle_path=str(bundle)), {}
+    case = read_case(case_path)
+    if (case.case_id, case.case_version) != (manifest.case_id, manifest.case_version):
+        raise DomainError(
+            ErrorCode.INPUT_SCHEMA, "el caso no es el de la consulta (caso o versión)", "case"
+        )
+    names = read_case_names(case_path, case)
+    inputs = {"caso": sha256_bytes(case_path.read_bytes())}
+    if names is not None:
+        inputs["nombres"] = sha256_bytes((case_path.parent / NAMES_FILE).read_bytes())
+    current, note = None, None
+    if manifest.current_program is not None:
+        try:
+            current = read_current_program(workspace / manifest.current_program, case)
+        except DomainError as error:
+            note = f"No se muestra el plan actual: no se pudo leer ({error.code})."
+    else:
+        note = "La consulta no usó un plan actual: no hay con qué comparar."
+    context = QueryViewContext(
+        case=case, names=names, current=current, current_note=note, bundle_path=str(bundle)
+    )
+    return context, inputs
