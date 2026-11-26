@@ -16,8 +16,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from semaforo.bd.carga import crudo
+from semaforo.bd.carga import crudo, identidad
 from semaforo.bd.carga.corridas import SearchRun
+from semaforo.bd.carga.identidad import scenario_key
 from semaforo.bd.carga.modelo import (
     DATA_ROOT,
     CargaError,
@@ -183,6 +184,32 @@ def trace_runs(trace: Trace) -> dict[str, SearchRun]:
     return runs
 
 
+def identity_name(trace: Trace) -> str:
+    """El nombre del escenario que dice la traza."""
+    where = f"{TRACE_FILE}: identity"
+    return crudo.text(_section(trace, "identity").get("scenario_id"), where)
+
+
+def _scenario_key(trace: Trace) -> str:
+    """La clave del escenario de la búsqueda: su nombre y la huella de sus corridas.
+
+    Las trazas más viejas (el piloto de DEV14) no guardan la huella: se toma el único escenario
+    publicado con ese nombre; si hay varios, no se adivina.
+    """
+    identity = _section(trace, "identity")
+    where = f"{TRACE_FILE}: identity"
+    name = crudo.text(identity.get("scenario_id"), where)
+    inputs = identity.get("inputs")
+    if inputs is not None:
+        sha = crudo.mapping(inputs, f"{where}.inputs").get("scenario_sha256")
+        return scenario_key(name, crudo.text(sha, f"{where}.inputs"))
+    known = identidad.active()
+    found = None if known is None else known.lookup(name)
+    if found is None:
+        raise CargaError(ErrorCode.INPUT_SCHEMA, f"la traza no dice cuál es el escenario {name}")
+    return found.key
+
+
 def _search_row(trace: Trace) -> Row:
     stored = trace.stored
     section = _section(trace, "candidates")
@@ -193,7 +220,7 @@ def _search_row(trace: Trace) -> Row:
     webster = section.get("webster")
     return {
         "busqueda_id": stored.label.search_run_id,
-        "escenario_id": crudo.text(identity.get("scenario_id"), where),
+        "escenario_id": _scenario_key(trace),
         "caso_id": crudo.text(identity.get("case_id"), where),
         "caso_version": crudo.text(identity.get("case_version"), where),
         "protocolo_id": crudo.text(identity.get("protocol_id"), where),
@@ -294,7 +321,7 @@ def search_unit(trace: Trace, cases: Mapping[tuple[str, str], Case]) -> Unit:
     source = trace.trace_record
     label_record = next(f for f in trace.files if f.kind == "label")
     search = _search_row(trace)
-    if (search["escenario_id"], search["protocolo_id"]) != (label.scenario_id, label.protocol_id):
+    if (identity_name(trace), search["protocolo_id"]) != (label.scenario_id, label.protocol_id):
         raise CargaError(ErrorCode.INPUT_SCHEMA, "la traza no es de su etiqueta", trace.folder)
     unit.add("simulacion.busquedas", search, source)
     selection = _section(trace, "selection")
@@ -350,7 +377,7 @@ def search_unit(trace: Trace, cases: Mapping[tuple[str, str], Case]) -> Unit:
         "simulacion.etiquetas",
         {
             "etiqueta_id": label.label_id,
-            "escenario_id": label.scenario_id,
+            "escenario_id": _scenario_key(trace),
             "caso_id": manifest.case_id,
             "caso_version": label.case_version,
             "busqueda_id": label.search_run_id,
@@ -369,7 +396,7 @@ def search_unit(trace: Trace, cases: Mapping[tuple[str, str], Case]) -> Unit:
     )
     unit.need(
         "experimento.escenarios",
-        {"escenario_id": label.scenario_id},
+        {"escenario_id": _scenario_key(trace)},
         f"falta el escenario {label.scenario_id}",
     )
     unit.need(
@@ -442,11 +469,13 @@ def comparators_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str
             unit, case, webster.plan.durations_s, comparators, cycle_s=webster.plan.cycle_s
         )
     path = webster.critical_path
+    found = identidad.current(workspace).lookup(content.scenario_id)
+    scenario = content.scenario_id if found is None else found.key
     unit.add(
         "simulacion.comparadores",
         {
             "comparador_id": f"{case_folder}:{publication}",
-            "escenario_id": content.scenario_id,
+            "escenario_id": scenario,
             "caso_id": content.case_id,
             "caso_version": content.case_version,
             "origen_caso": content.case_origin,
@@ -475,7 +504,7 @@ def comparators_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str
     )
     unit.need(
         "experimento.escenarios",
-        {"escenario_id": content.scenario_id},
+        {"escenario_id": scenario},
         f"falta el escenario {content.scenario_id}",
     )
     return unit

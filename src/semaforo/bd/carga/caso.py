@@ -17,6 +17,7 @@ from pathlib import Path
 from semaforo.aprendizaje.split_store import MANIFEST_FILE as SPLIT_MANIFEST
 from semaforo.aprendizaje.split_store import SPLIT_FILE, StoredSplit
 from semaforo.bd.carga import crudo
+from semaforo.bd.carga.identidad import family_key, scenario_key, scenario_sha
 from semaforo.bd.carga.modelo import (
     DATA_ROOT,
     CargaError,
@@ -33,7 +34,6 @@ from semaforo.dominio.errors import ErrorCode
 from semaforo.dominio.protocol import Protocol, parse_protocol
 from semaforo.dominio.scenario import Scenario, accept_scenario
 from semaforo.dominio.scenario_spec import Family
-from semaforo.simulacion.prepare import canonical_json_sha256
 
 __all__ = [
     "CASES",
@@ -219,7 +219,7 @@ def _family(unit: Unit, scenario: Scenario, source: FileRecord, family: Family |
         {
             "caso_id": scenario.case_id,
             "caso_version": scenario.case_version,
-            "familia_id": scenario.group_id,
+            "familia_id": family_key(scenario, family),
             "origen": scenario.origin,
             "variantes": None if family is None else family.variants,
             "semillas": None if family is None else family.seeds,
@@ -231,11 +231,18 @@ def _family(unit: Unit, scenario: Scenario, source: FileRecord, family: Family |
     )
 
 
-def _scenario_rows(
-    unit: Unit, scenario: Scenario, case: Case, source: FileRecord, *, preliminary: bool
+def _scenario_rows(  # noqa: PLR0913  (todos describen el mismo escenario)
+    unit: Unit,
+    scenario: Scenario,
+    case: Case,
+    source: FileRecord,
+    family: Family | None,
+    *,
+    preliminary: bool,
 ) -> None:
     request = scenario.request
     artifact = scenario.demand_artifact
+    key = scenario_key(scenario.scenario_id, scenario_sha(scenario))
     unit.need(
         "caso.casos",
         {"caso_id": scenario.case_id, "caso_version": scenario.case_version},
@@ -244,10 +251,10 @@ def _scenario_rows(
     unit.add(
         "experimento.escenarios",
         {
-            "escenario_id": scenario.scenario_id,
+            "escenario_id": key,
             "caso_id": scenario.case_id,
             "caso_version": scenario.case_version,
-            "familia_id": scenario.group_id,
+            "familia_id": family_key(scenario, family),
             "origen": scenario.origin,
             "preliminar": preliminary,
             "request_id": request.request_id,
@@ -262,12 +269,12 @@ def _scenario_rows(
             "semilla_demanda": scenario.demand_seed,
             "demanda_ruta": None if artifact is None else artifact.path,
             "demanda_sha256": None if artifact is None else artifact.sha256,
-            "huella_escenario": canonical_json_sha256(scenario.model_dump(mode="json")),
+            "huella_escenario": scenario_sha(scenario),
         },
         source,
     )
     ids = {
-        "escenario_id": scenario.scenario_id,
+        "escenario_id": key,
         "caso_id": scenario.case_id,
         "caso_version": scenario.case_version,
     }
@@ -310,7 +317,7 @@ def scenario_unit(
     unit = Unit(key=f"escenario:{scenario.scenario_id}", kind="scenario")
     unit.add_file(record)
     _family(unit, scenario, record, None)
-    _scenario_rows(unit, scenario, case, record, preliminary=True)
+    _scenario_rows(unit, scenario, case, record, None, preliminary=True)
     return unit, scenario
 
 
@@ -349,14 +356,25 @@ def scenario_set_unit(  # noqa: PLR0913  (todos describen la misma carga)
     for scenario in scenario_set.scenarios:
         source = records[f"{folder}/escenarios/{scenario.scenario_id}.json"]
         _family(unit, scenario, source, by_family.get(scenario.group_id))
-        _scenario_rows(unit, scenario, case, source, preliminary=split is None and preliminary)
+        _scenario_rows(
+            unit,
+            scenario,
+            case,
+            source,
+            by_family.get(scenario.group_id),
+            preliminary=split is None and preliminary,
+        )
     if split is not None:
-        _split_rows(unit, workspace, split, scenario_set.scenarios)
+        _split_rows(unit, workspace, split, scenario_set.scenarios, by_family)
     return unit
 
 
 def _split_rows(
-    unit: Unit, workspace: Path, split: tuple[str, StoredSplit], scenarios: Sequence[Scenario]
+    unit: Unit,
+    workspace: Path,
+    split: tuple[str, StoredSplit],
+    scenarios: Sequence[Scenario],
+    families: dict[str, Family],
 ) -> None:
     folder, stored = split
     if not stored.split.frozen:
@@ -374,7 +392,13 @@ def _split_rows(
             manifest.artifact_id,
         )
     )
-    known = {scenario.scenario_id for scenario in scenarios}
+    known = {
+        scenario.scenario_id: (
+            scenario_key(scenario.scenario_id, scenario_sha(scenario)),
+            family_key(scenario, families.get(scenario.group_id)),
+        )
+        for scenario in scenarios
+    }
     unit.add(
         "experimento.particiones",
         {
@@ -396,8 +420,8 @@ def _split_rows(
             "experimento.asignaciones",
             {
                 "particion_id": stored.split.split_id,
-                "escenario_id": assignment.scenario_id,
-                "familia_id": assignment.group_id,
+                "escenario_id": known[assignment.scenario_id][0],
+                "familia_id": known[assignment.scenario_id][1],
                 "asignacion": assignment.partition,
             },
             source,

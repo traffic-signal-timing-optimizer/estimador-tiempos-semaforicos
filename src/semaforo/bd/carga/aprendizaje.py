@@ -48,6 +48,7 @@ from semaforo.aprendizaje.train import (
     TrainingRecord,
     read_training,
 )
+from semaforo.bd.carga import identidad
 from semaforo.bd.carga.corridas import entorno_row
 from semaforo.bd.carga.fuentes import children
 from semaforo.bd.carga.modelo import (
@@ -329,7 +330,7 @@ def _model_row(workspace: Path, folder: str, selection: ModelSelection) -> tuple
 
 
 def _scenario_errors(
-    model_id: str, proposal: Proposal, outputs: Sequence[str], fixed_s: float
+    model_id: str, proposal: Proposal, scenario: str, outputs: Sequence[str], fixed_s: float
 ) -> list[Row]:
     rows: list[Row] = []
     original = proposal.original_s or {}
@@ -346,7 +347,7 @@ def _scenario_errors(
         rows.append(
             {
                 "modelo_id": model_id,
-                "escenario_id": proposal.scenario_id,
+                "escenario_id": scenario,
                 "salida": output,
                 "etiqueta_id": proposal.label_id,
                 "predicho_original_s": predicted,
@@ -458,6 +459,7 @@ def selection_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str],
         f"falta el protocolo {selection.protocol_id}",
     )
     outputs, fixed_s = _dataset_shape(workspace, selection)
+    known = identidad.current(workspace)
     for name in COMPETITORS:
         summary = next(c for c in selection.candidates if c.name == name)
         training_id = summary.training_id
@@ -478,7 +480,9 @@ def selection_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str],
         unit.add("aprendizaje.modelos", row, record)
         for proposal in selection.proposals:
             if proposal.candidate == name:
-                for error in _scenario_errors(model_id, proposal, outputs, fixed_s):
+                found = known.in_split(selection.split_id, proposal.scenario_id)
+                key = proposal.scenario_id if found is None else found.key
+                for error in _scenario_errors(model_id, proposal, key, outputs, fixed_s):
                     unit.add("aprendizaje.errores_por_escenario", error, record)
         for metric in _validation_metrics(training_id, selection, name):
             unit.add("aprendizaje.metricas_modelo", metric, record)

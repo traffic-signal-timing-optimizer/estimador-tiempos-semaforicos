@@ -2,7 +2,7 @@ Escrito para: el Product Owner (revisión del diseño), el asesor y el jurado (q
 
 # Diccionario de datos de la base «semaforo»
 
-Versión 1.3.0-candidato del 2026-11-20. Motor: PostgreSQL 17.9. Estado: candidato de DEV20 F4 (opción A): comparaciones de desarrollo, indicadores I10 a I15, etapas de validación del modelo y de comparación, alternativa xgboost; espera la aprobación de las tres huellas.
+Versión 1.4.0-candidato del 2026-11-26. Motor: PostgreSQL 17.9. Estado: candidato de DEV24/25 (clave de escenario y de familia con la huella del contenido: dos conjuntos pueden repetir un nombre); espera la aprobación de las tres huellas.
 
 **Archivo generado** por `scripts/bd_esquema.py` desde `docs/bd/esquema.toml`. No se edita a mano: se cambia el esquema y se vuelve a generar.
 
@@ -1514,7 +1514,7 @@ erDiagram
 |---|---|---|---|---|---|---|---|---|
 | 1 | `caso_id` | text | no |  | PK; FK → `caso.casos` | Caso. | escenario o especificación |  |
 | 2 | `caso_version` | text | no |  | PK; FK → `caso.casos` | Versión del caso. | escenario o especificación |  |
-| 3 | `familia_id` | text | no |  | PK | Identificador del grupo de escenarios. | scenario.json: group_id; spec: family_id |  |
+| 3 | `familia_id` | text | no |  | PK | Clave de la familia: su nombre y los primeros 12 caracteres de la huella de su contenido (por ejemplo, P1-N055@3f9a1c7d02ab). Dos conjuntos pueden usar el mismo nombre con otro contenido; la huella los distingue. | scenario.json: group_id; spec: family_id; huella del contenido de la familia |  |
 | 4 | `origen` | text | no |  |  | synthetic o field_derived. | scenario.json: origin | `origen IN ('synthetic','field_derived')` |
 | 5 | `variantes` | integer | sí |  |  | Variantes de flujo que genera la familia; vacío si no hay especificación. | spec: families[].variants | `variantes IS NULL OR variantes >= 1` |
 | 6 | `semillas` | integer | sí |  |  | Semillas de llegada por variante. | spec: families[].seeds | `semillas IS NULL OR semillas >= 1` |
@@ -1537,10 +1537,10 @@ erDiagram
 
 | # | Columna | Tipo | Vacío | Unidad | Clave | Descripción | Origen | Regla |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `escenario_id` | text | no |  | PK; única | Identificador, por ejemplo ESC-SINT-001. | scenario.json: scenario_id |  |
+| 1 | `escenario_id` | text | no |  | PK; única | Clave del escenario: su nombre y los primeros 12 caracteres de la huella del escenario completo (por ejemplo, P1-N055-V01-S01@3f9a1c7d02ab). Dos conjuntos pueden usar el mismo nombre con otra demanda; la huella los distingue. Es la misma huella que guarda cada corrida. | scenario.json: scenario_id; huella del escenario |  |
 | 2 | `caso_id` | text | no |  | FK → `caso.casos`; FK → `experimento.familias` | Caso. | scenario.json: case_id |  |
 | 3 | `caso_version` | text | no |  | FK → `caso.casos`; FK → `experimento.familias` | Versión del caso. | scenario.json: case_version |  |
-| 4 | `familia_id` | text | no |  | FK → `experimento.familias`; única | Familia (grupo) del escenario. | scenario.json: group_id |  |
+| 4 | `familia_id` | text | no |  | FK → `experimento.familias`; única | Clave de la familia (grupo) del escenario. | scenario.json: group_id; huella del contenido de la familia |  |
 | 5 | `origen` | text | no |  |  | synthetic o field_derived. | scenario.json: origin | `origen IN ('synthetic','field_derived')` |
 | 6 | `preliminar` | boolean | no |  |  | Verdadero si se cargó sin partición congelada, con autorización explícita en la carga. | cargador (bd cargar --preliminar) |  |
 | 7 | `request_id` | text | no |  |  | Solicitud de demanda del escenario. | scenario.json: request.request_id |  |

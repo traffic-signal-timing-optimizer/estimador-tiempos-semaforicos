@@ -1,4 +1,4 @@
--- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.3.0-candidato).
+-- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.4.0-candidato).
 -- No se edita a mano: se cambia el esquema y se vuelve a generar.
 
 CREATE SCHEMA control;
@@ -692,7 +692,7 @@ CREATE TABLE experimento.familias (
 COMMENT ON TABLE experimento.familias IS 'Familias (grupos) de escenarios: un patrón de demanda con sus variantes.';
 COMMENT ON COLUMN experimento.familias.caso_id IS 'Caso.';
 COMMENT ON COLUMN experimento.familias.caso_version IS 'Versión del caso.';
-COMMENT ON COLUMN experimento.familias.familia_id IS 'Identificador del grupo de escenarios.';
+COMMENT ON COLUMN experimento.familias.familia_id IS 'Clave de la familia: su nombre y los primeros 12 caracteres de la huella de su contenido (por ejemplo, P1-N055@3f9a1c7d02ab). Dos conjuntos pueden usar el mismo nombre con otro contenido; la huella los distingue.';
 COMMENT ON COLUMN experimento.familias.origen IS 'synthetic o field_derived.';
 COMMENT ON COLUMN experimento.familias.variantes IS 'Variantes de flujo que genera la familia; vacío si no hay especificación.';
 COMMENT ON COLUMN experimento.familias.semillas IS 'Semillas de llegada por variante.';
@@ -732,10 +732,10 @@ CREATE TABLE experimento.escenarios (
     CONSTRAINT escenarios_demanda_completa CHECK ((demanda_ruta IS NULL) = (demanda_sha256 IS NULL))
 );
 COMMENT ON TABLE experimento.escenarios IS 'Un escenario de demanda: familia, semilla, ventana de medición y origen.';
-COMMENT ON COLUMN experimento.escenarios.escenario_id IS 'Identificador, por ejemplo ESC-SINT-001.';
+COMMENT ON COLUMN experimento.escenarios.escenario_id IS 'Clave del escenario: su nombre y los primeros 12 caracteres de la huella del escenario completo (por ejemplo, P1-N055-V01-S01@3f9a1c7d02ab). Dos conjuntos pueden usar el mismo nombre con otra demanda; la huella los distingue. Es la misma huella que guarda cada corrida.';
 COMMENT ON COLUMN experimento.escenarios.caso_id IS 'Caso.';
 COMMENT ON COLUMN experimento.escenarios.caso_version IS 'Versión del caso.';
-COMMENT ON COLUMN experimento.escenarios.familia_id IS 'Familia (grupo) del escenario.';
+COMMENT ON COLUMN experimento.escenarios.familia_id IS 'Clave de la familia (grupo) del escenario.';
 COMMENT ON COLUMN experimento.escenarios.origen IS 'synthetic o field_derived.';
 COMMENT ON COLUMN experimento.escenarios.preliminar IS 'Verdadero si se cargó sin partición congelada, con autorización explícita en la carga.';
 COMMENT ON COLUMN experimento.escenarios.request_id IS 'Solicitud de demanda del escenario.';

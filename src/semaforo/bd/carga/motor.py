@@ -30,6 +30,7 @@ from psycopg.types.json import Jsonb
 
 from semaforo.aprendizaje.split_store import StoredSplit, read_split
 from semaforo.bd.candado import try_exclusive
+from semaforo.bd.carga import identidad
 from semaforo.bd.carga.aprendizaje import (
     bundle_unit,
     dataset_unit,
@@ -1038,7 +1039,8 @@ def load_workspace(
         status: Literal["completed", "interrupted"] = "interrupted"
         content: str | None = None
         try:
-            _steps(run)
+            with identidad.activate(workspace, run.sources):
+                _steps(run)
             status = "completed"
         finally:
             if status == "completed" and chosen.content:

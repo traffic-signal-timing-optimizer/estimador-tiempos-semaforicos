@@ -30,6 +30,7 @@ from defusedxml.ElementTree import ParseError, iterparse
 from pydantic import ValidationError
 
 from semaforo.bd.carga import crudo
+from semaforo.bd.carga.identidad import scenario_key
 from semaforo.bd.carga.modelo import (
     DATA_ROOT,
     CargaError,
@@ -690,10 +691,15 @@ def _open(workspace: Path, run_id: str) -> tuple[_Folder, FileRecord]:
     return folder, record
 
 
-def _needs(unit: Unit, manifest: RunManifest, protocol: str | None) -> None:
+def _scenario_key(manifest: RunManifest, inputs: InputsManifest) -> str:
+    """La clave del escenario de la corrida: su nombre y la huella que guardó al prepararse."""
+    return scenario_key(str(manifest.scenario_id), inputs.scenario_sha256)
+
+
+def _needs(unit: Unit, manifest: RunManifest, inputs: InputsManifest, protocol: str | None) -> None:
     unit.need(
         "experimento.escenarios",
-        {"escenario_id": manifest.scenario_id},
+        {"escenario_id": _scenario_key(manifest, inputs)},
         f"falta el escenario {manifest.scenario_id}",
     )
     if protocol is not None:
@@ -726,7 +732,7 @@ def _run_row(  # noqa: PLR0913, PLR0917  (cada argumento es una fuente de la fil
         "creada_en": manifest.created_at,
         "caso_id": manifest.case_id,
         "caso_version": manifest.case_version,
-        "escenario_id": manifest.scenario_id,
+        "escenario_id": _scenario_key(manifest, inputs),
         "etapa": stage,
         "semilla_sumo": manifest.seed,
         "semilla_demanda": inputs.seeds.demand_seed,
@@ -902,7 +908,7 @@ def run_unit(  # noqa: PLR0912, PLR0913  (la corrida reúne todas las fuentes)
     else:
         plan = _program_plan(unit, workspace, case, inputs, programs)
         stage, protocol = "diagnostic", manifest.protocol_id
-    _needs(unit, manifest, protocol)
+    _needs(unit, manifest, inputs, protocol)
     if measured is not None and protocol is not None and measured.metrics.protocol_id != protocol:
         raise CargaError(
             ErrorCode.INPUT_SCHEMA,

@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from semaforo.aprendizaje.model_selection import plan_key, read_selection
+from semaforo.bd.carga import identidad
 from semaforo.bd.carga.corridas import SearchRun, entorno_row
 from semaforo.bd.carga.modelo import DATA_ROOT, CargaError, FileRecord, Row, Unit, read_file
 from semaforo.bd.carga.planes import add_plan
@@ -349,9 +350,20 @@ def comparison_unit(  # noqa: PLR0912, PLR0915  (la comparación reúne todas su
         },
         source,
     )
-    for scenario in {row.scenario_id for row in content.rows}:
+    known = identidad.current(workspace)
+    entries = {item.scenario_id: known.in_file(item.scenario_file) for item in content.scenarios}
+    keys: dict[str, tuple[str, str | None]] = {}
+    for row in content.rows:
+        if row.scenario_id not in keys:
+            entry = entries.get(row.scenario_id) or known.lookup(row.scenario_id)
+            keys[row.scenario_id] = (
+                (row.scenario_id, row.family_id) if entry is None else (entry.key, entry.family)
+            )
+    for name in sorted(keys):
         unit.need(
-            "experimento.escenarios", {"escenario_id": scenario}, f"falta el escenario {scenario}"
+            "experimento.escenarios",
+            {"escenario_id": keys[name][0]},
+            f"falta el escenario {name}",
         )
     runs = {(r.scenario_id, r.plan_key, r.seed): r.run_id for r in stored.trace.runs if r.run_id}
     plans = {(p.scenario_id, p.alternative): p for p in content.plans}
@@ -391,8 +403,8 @@ def comparison_unit(  # noqa: PLR0912, PLR0915  (la comparación reúne todas su
             {
                 "comparacion_id": identifier,
                 "experimento_id": experiment,
-                "escenario_id": row.scenario_id,
-                "familia_id": row.family_id,
+                "escenario_id": keys[row.scenario_id][0],
+                "familia_id": keys[row.scenario_id][1],
                 "alternativa": row.alternative,
                 "semilla": row.seed,
                 "estado_corrida": row.run_status,

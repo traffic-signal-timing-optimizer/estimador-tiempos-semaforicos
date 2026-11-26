@@ -26,6 +26,7 @@ from typing import Literal
 from semaforo.bd.carga import crudo
 from semaforo.bd.carga.corridas import SearchRun
 from semaforo.bd.carga.fuentes import Sources, children, discover
+from semaforo.bd.carga.identidad import scenario_key, scenario_sha
 from semaforo.bd.carga.modelo import CargaError
 from semaforo.bd.carga.referencias import read_trace, trace_runs
 from semaforo.caso.case_validation import read_case
@@ -123,6 +124,15 @@ def _protocols(workspace: Path, sources: Sources, problems: dict[str, str]) -> d
     return found
 
 
+def _scenario_item(scenario: Scenario) -> tuple[str, str, str]:
+    """La clave de un escenario: caso, versión y su clave en la base (nombre y huella)."""
+    return (
+        scenario.case_id,
+        scenario.case_version,
+        scenario_key(scenario.scenario_id, scenario_sha(scenario)),
+    )
+
+
 def _scenarios(
     workspace: Path,
     sources: Sources,
@@ -142,7 +152,7 @@ def _scenarios(
         except (CargaError, DomainError, OSError) as error:
             problems[source.key] = getattr(error, "message", type(error).__name__)
             continue
-        found[(scenario.case_id, scenario.case_version, scenario.scenario_id)] = scenario
+        found[_scenario_item(scenario)] = scenario
     for source in sources.of("scenario_set"):
         try:
             generated = read_scenario_set(workspace / source.folder)
@@ -150,7 +160,7 @@ def _scenarios(
             problems[source.key] = error.message
             continue
         for scenario in generated.scenarios:
-            found[(scenario.case_id, scenario.case_version, scenario.scenario_id)] = scenario
+            found[_scenario_item(scenario)] = scenario
     return found
 
 
@@ -264,7 +274,11 @@ def _measure(context: ProtocolContext, run_id: str, preferred: str | None) -> Me
     manifest, inputs = read
     case = context.cases.get((manifest.case_id, manifest.case_version))
     scenario = context.scenarios.get(
-        (manifest.case_id, manifest.case_version, str(manifest.scenario_id))
+        (
+            manifest.case_id,
+            manifest.case_version,
+            scenario_key(str(manifest.scenario_id), inputs.scenario_sha256),
+        )
     )
     if case is None or scenario is None:
         return _outcome(run_id, "skipped", None, "falta el caso o el escenario")

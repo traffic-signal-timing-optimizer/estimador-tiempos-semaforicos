@@ -28,7 +28,7 @@ def test_the_generated_scenarios_of_a_published_set_are_in_the_context(tmp_path:
     context = load_context(workspace)
     case = the_case()
     assert ids
-    assert sorted(key[2] for key in context.scenarios) == ids
+    assert sorted(key[2].split("@")[0] for key in context.scenarios) == ids  # nombre@huella
     assert all(key[:2] == (case.case_id, case.case_version) for key in context.scenarios)
     assert context.problems == {}
 
