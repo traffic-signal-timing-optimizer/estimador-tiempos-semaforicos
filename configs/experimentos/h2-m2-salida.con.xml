@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- H2 M2 (PO, 2026-11-27): el carril derecho de la salida hacia Los Frutales norte (282567282#2, 0,74 m)
+     también sigue de frente por Los Frutales, no solo hacia la calle lateral 522338131. -->
+<connections>
+    <connection from="282567282#2" to="282567282#3" fromLane="0" toLane="0"/>
+</connections>
