@@ -41,6 +41,7 @@ from semaforo.caso.case_validation import read_case  # noqa: E402
 from semaforo.caso.network_map import build_network_map  # noqa: E402
 from semaforo.dominio.errors import DomainError  # noqa: E402
 from semaforo.dominio.protocol import parse_protocol  # noqa: E402
+from semaforo.dominio.scenario import Scenario  # noqa: E402
 from semaforo.evaluacion.run_metrics import evaluate_run  # noqa: E402
 from semaforo.referencias.selection import DEV16_DEVELOPMENT_POLICY, seed_outcome  # noqa: E402
 from semaforo.simulacion.compiler import compile_program, publish_program  # noqa: E402
@@ -54,7 +55,7 @@ from semaforo.simulacion.run_inputs import run_inputs  # noqa: E402
 from semaforo.simulacion.runner import find_sumo, sumo_version  # noqa: E402
 
 CONFIG = ROOT / "configs" / "experimentos" / "h2-f1-prueba-corta.json"
-EVIDENCE = Path("evidencia") / "h2-trafico-alto" / "f1"
+EVIDENCE = "evidencia/h2-trafico-alto/f1"
 LEVEL = re.compile(r"-N(\d{3})-")
 MIB = 1024 * 1024
 WAIT_S = 5.0
@@ -100,6 +101,19 @@ def _median_plan(data_root: Path, spec: dict[str, Any]) -> dict[str, float]:
     return {k: float(v) for k, v in json.loads(plans.pop()).items()}
 
 
+def _program_durations(folder: Path) -> dict[str, float]:
+    slots = json.loads((folder / "tramos.json").read_text(encoding="utf-8"))["slots"]
+    return {slot["id"]: float(slot["duration_s"]) for slot in slots}
+
+
+def _for_case(scenario: Scenario, case_version: str) -> Scenario:
+    """El escenario con la versión del caso copiado; el resto queda igual."""
+    if scenario.case_version == case_version:
+        return scenario
+    request = scenario.request.model_copy(update={"case_version": case_version})
+    return scenario.model_copy(update={"case_version": case_version, "request": request})
+
+
 def _journal(path: Path) -> dict[tuple[str, str, str, int], dict[str, Any]]:
     done: dict[tuple[str, str, str, int], dict[str, Any]] = {}
     if path.exists():
@@ -116,39 +130,58 @@ def _append(path: Path, record: dict[str, Any]) -> None:
         handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
 
 
-def run(data_root: Path, workers: int, min_memory_mb: int) -> int:  # noqa: PLR0915  (un recorrido)
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+def run(  # noqa: PLR0915  (un recorrido)
+    data_root: Path, config_path: Path, workers: int, min_memory_mb: int
+) -> int:
+    config = json.loads(config_path.read_text(encoding="utf-8"))
     code = _code()
     if code["changes_not_committed"]:
         raise SystemExit("hay cambios sin guardar en src, scripts o configs: primero el commit")
     free_gb = shutil.disk_usage(data_root).free / 1024**3
     if free_gb < MIN_DISK_GB:
         raise SystemExit(f"quedan {free_gb:.0f} GB libres: se necesitan {MIN_DISK_GB}")
-    case_dir = data_root / "casos" / config["case"]
+    # La copia del caso (H2 S1) va en ``case_folder``; los escenarios se leen con el caso original
+    # y se pasan a la versión de la copia, que solo cambia el semáforo.
+    original_dir = data_root / "casos" / config["case"]
+    case_dir = data_root / config.get("case_folder", f"casos/{config['case']}")
     case = read_case(case_dir / "case.json")
+    original = read_case(original_dir / "case.json")
     protocol = parse_protocol(
         json.loads((data_root / config["protocol_file"]).read_text(encoding="utf-8"))
     )
     routes = read_routes(data_root / config["routes_file"])
     types = read_vehicle_types(data_root / config["vehicle_types_file"])
     binary = find_sumo()
-    programs = {
-        "current_plan": data_root / config["plans"]["current_plan"]["program"],
-        "median": publish_program(
+    if case.network is None:
+        raise SystemExit("el caso no declara su red")
+    network_map = build_network_map(case_dir / case.network.path, case)
+
+    def compiled(durations: dict[str, float]) -> Path:
+        return publish_program(
             data_root / "derivados" / "programas",
             case,
-            compile_program(
-                case,
-                build_network_map(case_dir / "osm.net.xml.gz", case),
-                _median_plan(data_root, config["plans"]["median"]),
-            ),
+            compile_program(case, network_map, durations),
+        )
+
+    current = config["plans"]["current_plan"]
+    programs = {
+        "current_plan": (
+            data_root / current["program"]
+            if "program" in current
+            else compiled(_program_durations(data_root / current["durations_from_program"]))
         ),
+        "median": compiled(_median_plan(data_root, config["plans"]["median"])),
     }
     scenarios = {
-        sid: read_scenario(data_root / config["scenario_set"] / "escenarios" / f"{sid}.json", case)
+        sid: _for_case(
+            read_scenario(
+                data_root / config["scenario_set"] / "escenarios" / f"{sid}.json", original
+            ),
+            case.case_version,
+        )
         for sid in config["scenarios"]
     }
-    folder = data_root / EVIDENCE
+    folder = data_root / config.get("evidence_folder", EVIDENCE)
     folder.mkdir(parents=True, exist_ok=True)
     journal = folder / "bitacora.jsonl"
     done = _journal(journal)
@@ -296,16 +329,28 @@ def _by_level(records: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def summarize(data_root: Path) -> int:
-    config = json.loads(CONFIG.read_text(encoding="utf-8"))
-    folder = data_root / EVIDENCE
+def summarize(data_root: Path, config_path: Path) -> int:
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    folder = data_root / config.get("evidence_folder", EVIDENCE)
     records = list(_journal(folder / "bitacora.jsonl").values())
     expected = len(config["variants"]) * len(config["scenarios"]) * 2 * len(config["seeds"])
+    # Con ``baseline``, la referencia V0 es la de otra prueba (por ejemplo, la red original).
+    baseline = config.get("baseline")
+    if baseline is not None:
+        records += [
+            r
+            for r in _journal(data_root / baseline["journal"]).values()
+            if r["variant"] == baseline["variant"] and r["scenario_id"] in config["scenarios"]
+        ]
+        for r in records:
+            if r["variant"] == baseline["variant"]:
+                r["variant"] = "V0"
+    variants = ["V0", *[v for v in config["variants"] if v != "V0"]]
     if len(records) != expected:
         print(f"aviso: hay {len(records)} semillas de {expected}", flush=True)
     crit = config["criteria"]
     low, high = set(crit["low_levels"]), set(crit["high_levels"])
-    by_variant = {v: [r for r in records if r["variant"] == v] for v in config["variants"]}
+    by_variant = {v: [r for r in records if r["variant"] == v] for v in variants}
     levels = {v: _by_level(rows) for v, rows in by_variant.items()}
     base = by_variant["V0"]
     base_key = {(r["scenario_id"], r["plan"], r["seed"]): r for r in base}
@@ -353,7 +398,8 @@ def summarize(data_root: Path) -> int:
     summary = {
         "kind": "h2_f1_resumen",
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "config": CONFIG.relative_to(ROOT).as_posix(),
+        "config": config_path.relative_to(ROOT).as_posix(),
+        "baseline": baseline,
         "seeds_recorded": len(records),
         "seeds_expected": expected,
         "failed_runs": sum(r["run_status"] != "succeeded" for r in records),
@@ -375,10 +421,12 @@ def main() -> int:
     parser.add_argument("--datos", type=Path, default=ROOT / "datos", help="carpeta de datos")
     parser.add_argument("--procesos", type=int, default=4, help="corridas a la vez (máximo 4)")
     parser.add_argument("--memoria-minima-mb", type=int, default=2000)
+    parser.add_argument("--config", type=Path, default=CONFIG, help="configuración de la prueba")
     args = parser.parse_args()
+    config = args.config.resolve()
     if args.paso == "correr":
-        return run(args.datos, min(args.procesos, 4), args.memoria_minima_mb)
-    return summarize(args.datos)
+        return run(args.datos, config, min(args.procesos, 4), args.memoria_minima_mb)
+    return summarize(args.datos, config)
 
 
 if __name__ == "__main__":
