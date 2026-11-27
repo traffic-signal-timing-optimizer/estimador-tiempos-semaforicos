@@ -11,11 +11,16 @@ no escribe fuera de ``--salida``. Mide, con las demoras por semilla que ya guard
 - **familias:** cuánto difiere la etiqueta entre dos variantes de la misma familia (casi la misma
   demanda), comparado con la diferencia entre familias vecinas;
 - **proyección:** cuántas semillas harían falta para que el error de la diferencia entre dos
-  finalistas baje de 1 y de 2 s.
+  finalistas baje de 1 y de 2 s;
+- **por nivel de demanda** (``--patron-nivel``): lo mismo, separado por el nivel que trae el nombre
+  de la familia, porque una mediana de todo junto esconde regímenes distintos;
+- **frente a una selección** (``--seleccion``): la demora de la etiqueta y la de cada plan simulado
+  en la selección, semilla por semilla (mismas semillas), con el error de la diferencia pareada.
 
 Uso:
     python scripts/ruido_etiquetas.py --protocolo CASO001_DEV24_PROVISIONAL \
-        --salida datos/evidencia/h1-ruido/ruido.json
+        --salida datos/evidencia/h1-ruido/ruido.json \
+        [--patron-nivel "-N(\\d{3})-"] [--seleccion .../seleccion.json]
 """
 
 import argparse
@@ -23,6 +28,7 @@ import itertools
 import json
 import math
 import random
+import re
 import statistics
 import sys
 from dataclasses import dataclass
@@ -241,13 +247,80 @@ def _summary(rows: list[Json]) -> Json:
     }
 
 
+def _level(name: str, pattern: re.Pattern[str] | None) -> int | None:
+    if pattern is None:
+        return None
+    match = pattern.search(name)
+    return int(match.group(1)) if match else None
+
+
+def _by_level(rows: list[Json]) -> list[Json]:
+    """Resumen por nivel de demanda: la variación entre semillas no es la misma en todos."""
+    levels = sorted({r["nivel"] for r in rows if r.get("nivel") is not None})
+    out: list[Json] = []
+    for level in levels:
+        mine = [r for r in rows if r.get("nivel") == level]
+        summary = _summary(mine)
+        summary["sin_referencia"] = sum(1 for r in mine if r["estado"] != "reference")
+        out.append({"nivel": level, **summary})
+    return out
+
+
+def _versus_selection(path: Path, traces: dict[str, Json]) -> list[Json]:
+    """Etiqueta frente a cada plan de la selección, semilla por semilla."""
+    selection = _read(path)
+    seeds: dict[tuple[str, str], dict[int, float]] = {}
+    collapses: dict[tuple[str, str], int] = {}
+    for record in selection["seed_records"]:
+        key = (record["scenario_id"], record["plan_key"])
+        if record.get("counted") and record.get("mean_delay_s") is not None:
+            seeds.setdefault(key, {})[record["seed"]] = record["mean_delay_s"]
+        collapses[key] = collapses.get(key, 0) + (record.get("incident_class") == "collapse")
+    out: list[Json] = []
+    for name, plan_keys in selection["plan_keys"].items():
+        for scenario, plan_key in plan_keys.items():
+            trace = traces.get(scenario)
+            ranking = (trace or {}).get("selection", {}).get("finalist_ranking") or []
+            if trace is None or not ranking:
+                continue
+            winner = next(s for s in trace["finalist_scores"] if s["candidate_id"] == ranking[0])
+            label = {s["seed"]: s["mean_delay_s"] for s in winner["seeds"]}
+            plan = seeds.get((scenario, plan_key), {})
+            common = sorted(set(label) & set(plan))
+            diffs = [plan[k] - label[k] for k in common]
+            sd = _sd(diffs)
+            out.append(
+                {
+                    "escenario": scenario,
+                    "plan": name,
+                    "semillas": len(common),
+                    "etiqueta_s": statistics.fmean(label[k] for k in common) if common else None,
+                    "plan_s": statistics.fmean(plan[k] for k in common) if common else None,
+                    "plan_menos_etiqueta_s": statistics.fmean(diffs) if diffs else None,
+                    "error_s": None if sd is None else sd / math.sqrt(len(diffs)),
+                    "colapsos_plan": collapses.get((scenario, plan_key), 0),
+                    "colapsos_etiqueta": sum(
+                        s.get("incident_class") == "collapse" for s in winner["seeds"]
+                    ),
+                }
+            )
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--referencias", default="datos/derivados/referencias")
     parser.add_argument("--protocolo", required=True)
     parser.add_argument("--salida", required=True)
     parser.add_argument("--max-colapsos", type=int, default=3)
+    parser.add_argument(
+        "--patron-nivel",
+        default=None,
+        help="expresión con un grupo que extrae el nivel de demanda del nombre del escenario",
+    )
+    parser.add_argument("--seleccion", default=None, help="seleccion.json de una selección")
     args = parser.parse_args()
+    pattern = re.compile(args.patron_nivel) if args.patron_nivel else None
     out = Path(args.salida)
     if out.exists():
         print(f"ya existe {out}: elija otro nombre", file=sys.stderr)
@@ -255,6 +328,7 @@ def main() -> int:
     rng = random.Random(SEED)  # noqa: S311  (remuestreo reproducible, no criptografía)
     rows: list[Json] = []
     labels: dict[str, Json] = {}
+    traces: dict[str, Json] = {}
     for trace_path in sorted(Path(args.referencias).glob("*/*/traza.json")):
         trace = _read(trace_path)
         identity = trace.get("identity", {})
@@ -262,12 +336,14 @@ def main() -> int:
             continue
         epsilon = float(identity.get("tie_epsilon_s", 2.0))
         name = identity.get("scenario_id", trace_path.parent.name)
+        traces[name] = trace
         label = _label(trace_path.parent)
         if label is not None and label.get("status") == "reference":
             labels[name] = label
         rows.append(
             {
                 "escenario": name,
+                "nivel": _level(name, pattern),
                 "carpeta": trace_path.parent.as_posix(),
                 "estado": None if label is None else label.get("status"),
                 "finalistas": _finalists(trace, rng, args.max_colapsos, epsilon),
@@ -277,15 +353,20 @@ def main() -> int:
     if not rows:
         print(f"no hay trazas del protocolo {args.protocolo}", file=sys.stderr)
         return 1
-    result = {
-        "schema_version": "1.0.0",
+    result: Json = {
+        "schema_version": "1.1.0",
         "protocolo": args.protocolo,
         "remuestreos": BOOTSTRAP,
         "semilla": SEED,
         "resumen": _summary(rows),
         "familias": _family_spread(labels),
+        "por_nivel": _by_level(rows) if pattern else None,
+        "frente_a_seleccion": None,
         "escenarios": rows,
     }
+    if args.seleccion:
+        result["seleccion"] = Path(args.seleccion).as_posix()
+        result["frente_a_seleccion"] = _versus_selection(Path(args.seleccion), traces)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"resumen": result["resumen"], "familias": result["familias"]}, indent=2))
