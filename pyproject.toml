@@ -67,6 +67,9 @@ typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# La raíz del proyecto en la ruta de importación: las pruebas comparten ayudantes como
+# ``tests.scenario_tools``. Así ``pytest`` y ``python -m pytest`` se comportan igual (DEV29).
+pythonpath = ["."]
 addopts = "-ra --strict-markers"
 markers = [
     "sumo: requiere el binario de SUMO instalado (SUMO_HOME)",
