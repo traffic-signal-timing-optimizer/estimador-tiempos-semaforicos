@@ -9,6 +9,11 @@ La misma búsqueda de DEV14 con las condiciones de DEV16, que el PO aprobó para
 - **menú común** propio (``DEV24-PROVISIONAL``): todos los escenarios sortean los mismos planes;
 - tipos de vehículo actuales, sin calibrar (``escenarios/caso-001/tipos.json``).
 
+**Variante ``m1``** (``--variante m1``, H2, PO 2026-11-27): la misma búsqueda y el mismo menú con
+la simulación corregida. Las motos van al centro del carril (``escenarios/caso-001/tipos-m1.json``),
+la regla es la oficial ``selection-1.1.0`` y el protocolo es ``CASO001_DEV24_M1``. Su evidencia va a
+``datos/evidencia/dev24-m1/``. Sin ``--variante`` hace exactamente lo de antes.
+
 Orden: primero entrenamiento, después validación y al final prueba; dentro de cada parte, en un
 orden fijo que mezcla patrones y niveles (huella del nombre). Así un avance parcial ya sirve para
 entrenar con demandas variadas.
@@ -35,6 +40,7 @@ import shutil
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -62,7 +68,11 @@ from semaforo.referencias.evaluation import (  # noqa: E402
 from semaforo.referencias.evidence import verify_search_evidence  # noqa: E402
 from semaforo.referencias.label import publish_label, read_label  # noqa: E402
 from semaforo.referencias.search import CandidateSet, generate_candidates  # noqa: E402
-from semaforo.referencias.selection import DEV16_DEVELOPMENT_POLICY  # noqa: E402
+from semaforo.referencias.selection import (  # noqa: E402
+    DEV16_DEVELOPMENT_POLICY,
+    RULE_C_POLICY,
+    IncidentPolicy,
+)
 from semaforo.simulacion.demand_inputs import (  # noqa: E402
     read_routes,
     read_scenario,
@@ -72,31 +82,73 @@ from semaforo.simulacion.runner import find_sumo, sumo_version  # noqa: E402
 
 CASE = "caso-001"
 MENU_ID = "DEV24-PROVISIONAL"
-PROTOCOL_ID = "CASO001_DEV24_PROVISIONAL"
-PROTOCOL_FILE = "dev24-provisional.json"
 BASE_PROTOCOL = "dev16-desarrollo-v2.json"
 MIN_DISK_GB = 50
 NO_NEW_RUNS_BEFORE = timedelta(minutes=5)
-EVIDENCE = Path("evidencia") / "dev24-provisional"
-POLICY = DEV16_DEVELOPMENT_POLICY
 ORDER = {"train": 0, "validation": 1, "test": 2}
 
 
-def dev24_protocol(data_root: Path) -> Protocol:
-    """El protocolo de DEV16 con su propio nombre y nota; se publica una vez."""
+@dataclass(frozen=True)
+class Variant:
+    """Lo que distingue un etiquetado de otro: protocolo, regla, tipos y carpeta de evidencia."""
+
+    kind: str
+    protocol_id: str
+    protocol_file: str
+    evidence: Path
+    policy: IncidentPolicy
+    types_file: str
+    approval_note: str
+    metric_note: str
+
+
+VARIANTS = {
+    "provisional": Variant(
+        kind="dev24_provisional_etiqueta",
+        protocol_id="CASO001_DEV24_PROVISIONAL",
+        protocol_file="dev24-provisional.json",
+        evidence=Path("evidencia") / "dev24-provisional",
+        policy=DEV16_DEVELOPMENT_POLICY,
+        types_file="tipos.json",
+        approval_note=(
+            "DEV24 provisional (mismos valores que DEV16, tipos sin calibrar): PO, 2026-11-23, "
+            "con ejecución autorizada sin esperar el visto bueno de F0"
+        ),
+        metric_note=(
+            "Conjunto principal PROVISIONAL de DEV24: se rehace con la calibración real; no es el "
+            "protocolo congelado del experimento principal."
+        ),
+    ),
+    "m1": Variant(
+        kind="dev24_m1_etiqueta",
+        protocol_id="CASO001_DEV24_M1",
+        protocol_file="dev24-m1.json",
+        evidence=Path("evidencia") / "dev24-m1",
+        policy=RULE_C_POLICY,
+        types_file="tipos-m1.json",
+        approval_note=(
+            "DEV24 M1 (H2): motos al centro del carril (tipos-m1.json) y regla selection-1.1.0, "
+            "mismo menú y semillas que DEV24 provisional, tipos sin calibrar: PO, 2026-11-27"
+        ),
+        metric_note=(
+            "Conjunto de desarrollo con la simulación corregida de H2 (motos al centro), datos "
+            "sintéticos, regla selection-1.1.0 (0 colapsos en la búsqueda y a lo sumo 1 de 13 en "
+            "los finalistas); no es el protocolo congelado del experimento principal."
+        ),
+    ),
+}
+
+
+def dev24_protocol(data_root: Path, variant: Variant) -> Protocol:
+    """El protocolo de DEV16 con su propio nombre, regla y nota; se publica una vez."""
     folder = data_root / "derivados" / "protocolos" / CASE
     data: dict[str, Any] = json.loads((folder / BASE_PROTOCOL).read_text(encoding="utf-8"))
-    data["protocol_id"] = PROTOCOL_ID
-    data["approval_reference"] = (
-        f"{data['approval_reference']}; DEV24 provisional (mismos valores que DEV16, tipos sin "
-        "calibrar): PO, 2026-11-23, con ejecución autorizada sin esperar el visto bueno de F0"
-    )
-    data["metric_definition"] = (
-        f"{data['metric_definition']} Conjunto principal PROVISIONAL de DEV24: se rehace con la "
-        "calibración real; no es el protocolo congelado del experimento principal."
-    )
+    data["protocol_id"] = variant.protocol_id
+    data["alternate_censoring_rule"] = variant.policy.rule_id
+    data["approval_reference"] = f"{data['approval_reference']}; {variant.approval_note}"
+    data["metric_definition"] = f"{data['metric_definition']} {variant.metric_note}"
     protocol = parse_protocol(data)
-    target = folder / PROTOCOL_FILE
+    target = folder / variant.protocol_file
     text = protocol.model_dump_json(indent=2) + "\n"
     if target.exists():
         if target.read_text(encoding="utf-8") != text:
@@ -107,8 +159,13 @@ def dev24_protocol(data_root: Path) -> Protocol:
     return protocol
 
 
-def scenario_setup(
-    data_root: Path, set_folder: Path, scenario_id: str, protocol: Protocol, binary: Path
+def scenario_setup(  # noqa: PLR0913, PLR0917  (cada argumento es una pieza distinta)
+    data_root: Path,
+    set_folder: Path,
+    scenario_id: str,
+    protocol: Protocol,
+    binary: Path,
+    variant: Variant = VARIANTS["provisional"],
 ) -> tuple[SearchSetup, CandidateSet]:
     """La búsqueda de un escenario del conjunto, con el menú común."""
     case_dir = data_root / "casos" / CASE
@@ -125,13 +182,13 @@ def scenario_setup(
         network_map=build_network_map(case_dir / "osm.net.xml.gz", case),
         scenario=scenario,
         routes=read_routes(shared / "rutas.json"),
-        vehicle_types=read_vehicle_types(shared / "tipos.json"),
+        vehicle_types=read_vehicle_types(shared / variant.types_file),
         protocol=protocol,
         programs_root=data_root / "derivados" / "programas",
         inputs_root=data_root / "derivados" / "entradas",
         runs_root=data_root / "ejecuciones",
         sumo_options=pilot.SUMO_OPTIONS,
-        policy=POLICY,
+        policy=variant.policy,
         sumo=binary,
     )
     current = {
@@ -161,16 +218,19 @@ def label_one(  # noqa: PLR0913
     workers: int,
     min_memory_mb: int,
     deadline: datetime | None,
+    variant: Variant = VARIANTS["provisional"],
 ) -> dict[str, object] | None:
     """Etiqueta un escenario; ``None`` si se cortó por la hora (sigue en el próximo tramo)."""
-    folder = data_root / EVIDENCE / scenario_id
+    folder = data_root / variant.evidence / scenario_id
     summary_path = folder / "resumen.json"
     if summary_path.exists():
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         print(f"{scenario_id}: ya etiquetado ({summary['label_status']}); se salta", flush=True)
         return dict(summary)
     folder.mkdir(parents=True, exist_ok=True)
-    setup, candidates = scenario_setup(data_root, set_folder, scenario_id, protocol, binary)
+    setup, candidates = scenario_setup(
+        data_root, set_folder, scenario_id, protocol, binary, variant
+    )
     memory = free_memory_gate(min_memory_mb * pilot.MIB, lambda: memory_bytes()[1])
 
     def can_start() -> bool:
@@ -217,7 +277,7 @@ def label_one(  # noqa: PLR0913
     )
     winner = outcome.selection.winner
     summary: dict[str, object] = {
-        "kind": "dev24_provisional_etiqueta",
+        "kind": variant.kind,
         "scenario_id": scenario_id,
         "partition": partition,
         "started_at": started_at.isoformat(timespec="seconds"),
@@ -262,7 +322,12 @@ def main() -> int:
     parser.add_argument(
         "--memoria-minima-mb", type=int, default=2000, help="no lanza corridas con menos libre"
     )
+    parser.add_argument(
+        "--variante", choices=sorted(VARIANTS), default="provisional", help="qué etiquetado"
+    )
+    parser.add_argument("--escenarios", nargs="*", help="solo estos escenarios (piloto)")
     arguments = parser.parse_args()
+    variant = VARIANTS[arguments.variante]
     if not 1 <= arguments.procesos <= 4:  # noqa: PLR2004
         raise SystemExit("--procesos va de 1 a 4")
     deadline = None
@@ -282,7 +347,12 @@ def main() -> int:
         split,
         key=lambda s: (ORDER[split[s]], hashlib.sha256(s.encode("utf-8")).hexdigest()),
     )
-    protocol = dev24_protocol(data_root)
+    if arguments.escenarios:
+        unknown = sorted(set(arguments.escenarios) - set(wanted))
+        if unknown:
+            raise SystemExit(f"escenarios que no están en la partición: {', '.join(unknown)}")
+        wanted = [s for s in wanted if s in set(arguments.escenarios)]
+    protocol = dev24_protocol(data_root, variant)
     binary = find_sumo()
     done = 0
     references = 0
@@ -305,6 +375,7 @@ def main() -> int:
             workers=arguments.procesos,
             min_memory_mb=arguments.memoria_minima_mb,
             deadline=deadline,
+            variant=variant,
         )
         if summary is None:
             break
