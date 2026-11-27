@@ -1,139 +1,112 @@
-Escrito para: el Product Owner, que debe elegir cómo seguir con el hallazgo H1, y el asesor, que congelará el protocolo del experimento principal con esta información.
+Escrito para: el Product Owner, que debe decidir cómo seguir con el hallazgo H1, y el asesor, que congelará con esta información el protocolo del experimento principal.
 
-# Acta 2026-11-27: H1 · F0 (cuánto ruido tiene la etiqueta y qué hacer)
+# Acta 2026-11-27: H1 · F0 (ruido de la etiqueta y qué hacer)
 
-- **Orden del PO (2026-11-27):** «empieza por el 1 y el 2». El punto 1 era estudiar el ruido de la etiqueta para poder congelar el protocolo con cifras.
-- **Qué se hizo:** un análisis de solo lectura de las 112 búsquedas de DEV24. **No se simuló nada.** Las trazas ya guardan la demora de cada plan en cada semilla.
-- **Código:** `scripts/ruido_etiquetas.py` (commit `a22ad08`). **Resultado:** `datos/evidencia/h1-ruido/dev24-provisional.json`.
-- **Datos:** sintéticos, con los autos sin calibrar. Se usan la búsqueda y los finalistas de los 112 escenarios. No se usa ningún resultado de un modelo sobre la prueba.
+- **Orden del PO (2026-11-27):** «empieza por el 1 y el 2». El punto 1 era estudiar el ruido de la etiqueta para congelar el protocolo con cifras.
+- **Versión consolidada.** Reemplaza las tres versiones anteriores del mismo día (commits `fa1e9c5`, `7c63ec2` y `71917d6`), que tenían errores. Esos errores se explican en la sección 6.
+- **Qué se hizo:** un análisis de solo lectura. **No se simuló nada.** Se usaron:
+  - las 112 búsquedas de DEV24, cuyas trazas guardan la demora de cada plan en cada semilla;
+  - la selección de DEV25, con las demoras semilla por semilla de la mediana, XGBoost y el plan actual en los 21 escenarios de validación.
+- **Código:** `scripts/ruido_etiquetas.py` (commit `aedf9bb`).
+- **Resultado:** `datos/evidencia/h1-ruido/dev24-provisional-por-nivel.json`.
+- **Datos:** sintéticos, con los autos sin calibrar. **La prueba no se usa.**
 
-## 1. Recordatorio: cómo se elige la etiqueta hoy
+## 1. Lo que se comprobó antes de comparar
 
-1. Se sortean 40 planes y se agrega el plan actual.
-2. Cada uno se simula con 3 semillas (búsqueda).
-3. Los 3 mejores se repiten con 13 semillas nuevas (finalistas).
-4. La etiqueta es el finalista con menor demora media. Si dos quedan a menos de 2 s, gana el de menos cola.
+| Comprobación | Resultado |
+|---|---|
+| ¿La etiqueta y los planes de DEV25 se midieron con las mismas semillas? | **Sí.** Los finalistas usan las semillas 2001 a 2013, y la selección de DEV25 también (D17 de DEV16). Se compara semilla por semilla |
+| ¿Con las mismas reglas de medición? | Sí. Es la misma versión de reglas (`e2ab7def…`), y las semillas incompletas cuentan con su cota inferior en los dos casos |
+| ¿Qué colapsos se admiten en la etiqueta? | Ninguno en la búsqueda (3 semillas) y hasta 3 de 13 entre los finalistas (`selection-1.2.0`). La mediana cumple ese límite en 19 de los 21 escenarios. No lo cumple en P3-N055-V02 (6 de 13) ni en P3-N075-V01 (4 de 13) |
+| ¿Qué planes se prueban en cada escenario? | **Los mismos 41 en los 112 escenarios:** el plan actual y 40 sorteados una sola vez. De esos 41, solo **16** terminaron siendo etiqueta de algún escenario. El plan de la mediana no está entre ellos: queda a 12 s, en algún tramo verde, del candidato más cercano |
+| ¿Hay algo sin comprobar? | No se pudo repetir una misma simulación en DEV24 y en DEV25 para confirmar que dan idéntico resultado. El plan actual solo se simuló en la búsqueda, con otras semillas. Se da por comparable por las tres filas anteriores |
 
-## 2. Lo que muestran los datos
+## 2. Hallazgo principal: hay dos regímenes de demanda
 
-| Pregunta | Resultado | Lectura |
-|---|---|---|
-| ¿Cuánto cambia la demora de un mismo plan de una semilla a otra? | **13,5 s/veh** (mediana de la desviación) | Mucho. Una sola simulación dice poco |
-| ¿Cuánto le saca el ganador al segundo finalista? | **4,0 s/veh** de mediana | Poco |
-| ¿Con qué error se mide esa diferencia con 13 semillas? | **1,0 s/veh** de mediana | Las 13 semillas bastan para medirla |
-| ¿En cuántos escenarios la ventaja es menor que dos veces su error? | **49 de 102** con dos finalistas elegibles | En casi la mitad, el ganador y el segundo están prácticamente empatados |
-| Si se sortean de nuevo las 13 semillas, ¿sigue ganando el mismo? | Mediana **99 %**, pero en **35 de 112** escenarios menos del 80 % | La mayoría es estable; un tercio, no |
-| ¿El primero de la búsqueda (3 semillas) termina ganando? | **66 de 112** (59 %) | La búsqueda con 3 semillas ordena mal a los mejores |
-| **Dos variantes de la misma familia** (casi la misma demanda, ±5 %): ¿cuánto difieren sus etiquetas? | **4,3 s** por tramo verde, en promedio | — |
-| Dos familias vecinas (5 % más de demanda): ¿cuánto difieren? | **4,2 s** por tramo verde | **Igual que dentro de una familia** |
-| ¿Cuántas semillas de finalistas harían falta para 1 s de error? | **14** (hoy hay 13) | Más semillas en los finalistas casi no ayudan |
+La demanda se expresa en porcentaje de la demanda total del escenario sintético base (ESC-SINT-001). Cada nivel tiene 8 escenarios.
 
-## 3. Conclusión
+| Nivel | Variación entre semillas de un mismo plan (mediana) | Error de la diferencia entre los dos mejores finalistas | Sin etiqueta |
+|---|---|---|---|
+| 35 % a 70 % | **0,6 a 2,4 s/veh** | 0,2 a 2,3 s | 0 |
+| 75 % a 100 % | **21 a 63 s/veh** | 5,5 a 28 s | 3 |
 
-**El problema no es que falten semillas al medir a los finalistas.** Con 13 semillas, la diferencia entre dos planes se mide con 1 s de error.
+- **Hasta el 70 %,** una simulación casi no cambia de una semilla a otra. Con 13 semillas, los planes se comparan con precisión.
+- **Hasta el 70 % hay excepciones.** En los niveles 40 % y 65 %, algunos escenarios tienen semillas con colapso, y ahí 13 semillas no bastan.
+- **Desde el 75 %,** algunas semillas colapsan y otras no, y la demora salta mucho. **Con 13 semillas no se puede saber qué plan es mejor.**
+  - En 23 de los 48 escenarios, el ganador entre finalistas cambia en más del 20 % de los remuestreos de semillas.
+  - Llevar el error a 2 s pediría de 128 a más de 2 500 semillas por plan, según el nivel.
+- **El corte entre 70 % y 75 % se vio en los datos, no se fijó antes.** Para el protocolo hay que definirlo con un criterio medible y fijado de antemano, por ejemplo la proporción de semillas que colapsan con el plan actual.
 
-El problema es que **muchos planes distintos dan casi la misma demora**. El "terreno" de los planes es casi plano cerca del mejor. Entonces:
+Las cifras de la versión anterior («13,5 s de variación», «1,0 s de error») eran medianas de los dos regímenes mezclados. No describían a ninguno.
 
-- La etiqueta cae en un punto bastante arbitrario de esa zona plana.
-- Dos demandas casi iguales reciben etiquetas tan distintas como dos demandas diferentes.
-- La etiqueta **casi no sigue a la demanda**. Por eso XGBoost no puede aprender más que la mediana (H1).
-- Además, la búsqueda con 3 semillas elige a los 3 finalistas con ruido. A veces el mejor plan ni siquiera llega a finalista.
+## 3. Qué pasa en cada régimen (21 escenarios de validación de DEV25)
 
-**Una buena noticia:** si el terreno es plano, un plan fijo bien elegido, como el de la mediana, ya queda cerca del mejor posible. Eso explica que la mediana le gane al plan actual por 28 s/veh.
-
-## 4. Opciones
-
-| # | Opción | Qué cambia | Costo | Riesgo |
+| | Etiqueta | XGBoost | Mediana | Plan actual |
 |---|---|---|---|---|
-| A | **Aceptar la mediana** como estimador del caso | Nada. La tesis informa H1 como hallazgo | 0 | La tesis queda con un estimador que no se adapta a la demanda |
-| B | **Más semillas de finalistas** (por ejemplo 20) | Protocolo | +7 corridas × 3 finalistas = +21 por escenario (+13 %) | Casi no ayuda: el error ya es de 1 s |
-| C | **Etiqueta suavizada:** en vez del ganador, el promedio de los verdes de los finalistas empatados con él (dentro de 2 s o de dos veces su error) | Regla de etiqueta. **Se prueba con los datos que ya hay** | Minutos para recalcular y entrenar, más unas 819 simulaciones (unos 40 min) para comparar en SUMO con la validación | Hay que fijar la regla antes de mirar resultados, para no ajustarla a mano |
-| D | **Más finalistas** (5 en vez de 3) **y más semillas de búsqueda** (5 en vez de 3) | Protocolo | De 162 a unas 270 corridas por escenario (+65 %). Para 112 escenarios, de 14–18 h a 24–30 h | Más costo; solo vale si C muestra que suavizar ayuda |
-| E | Cambiar lo que aprende el modelo: la demora de cada plan en vez del mejor plan | Diseño del estimador | Semanas | Cambia la tesis; no lo recomiendo ahora |
+| **35 % a 70 %** (10 escenarios, 5 familias) | **39,7** | **42,3** | 47,3 | 55,4 |
+| **75 % a 100 %** (11 escenarios, 6 familias) | 75,7 | 95,1 | 71,4 | 117,8 |
 
-## 5. Recomendación
+Demora media en s/veh, con las semillas 2001 a 2013.
 
-1. **Probar C ahora, sin simular etiquetas nuevas.**
-   - Fijar la regla de suavizado por escrito antes de mirar resultados.
-   - Recalcular las etiquetas de entrenamiento y validación de DEV24, reentrenar la mediana y XGBoost, y compararlos en SUMO con la validación, como en DEV25.
-   - **La prueba no se toca.**
-2. **Si C hace que XGBoost le gane a la mediana**, proponer al asesor el protocolo final con C y con D, ya calibrado. Así se congela con cifras.
-3. **Si C no ayuda,** quedarse con A y con el protocolo actual, que ya mide bien a los finalistas. La tesis informa H1 con estas cifras.
+- **Hasta el 70 %, el estimador funciona.**
+  - XGBoost le gana a la mediana por **5,0 s/veh** y es mejor en **9 de los 10** escenarios.
+  - Queda a 2,6 s de la etiqueta, que es lo mejor que se encontró.
+  - La etiqueta supera a la mediana en 6 escenarios, con diferencias mayores que su error. Hay 3 empates y 1 en que gana la mediana.
+- **Desde el 75 %, nada se puede distinguir.** Frente a la etiqueta, la mediana y XGBoost empatan en 9 de los 11 escenarios, porque la diferencia es menor que su error. Aun así, XGBoost propone planes que colapsan más: pierde contra la mediana por 23,8 s/veh en promedio y gana solo en 2 de 11.
+- **El resultado global de DEV25** (mediana 59,9 contra XGBoost 70,0) **lo decide el régimen de 75 % o más.** Ese resultado sigue en pie, porque las reglas se fijaron antes de verlo y no se cambian ahora. Pero la conclusión «XGBoost no supera a la mediana» es incompleta: hasta el 70 % sí la supera.
 
-**Costo total de probar C:** unas 1 a 2 horas, la mayor parte en las 819 simulaciones de la comparación en SUMO. Nada se borra, la base no se toca hasta la próxima carga y todo queda rotulado como **exploración de desarrollo**.
+**Límites de esta lectura:**
+- La separación por régimen se hizo después de ver los resultados.
+- Son 5 y 6 familias por régimen.
+- Los datos son sintéticos y sin calibrar.
+- **Es un indicio para diseñar el protocolo, no una conclusión de la tesis.**
 
-## 6. Lo que necesito del PO
+## 4. Otros hechos que sirven para el protocolo
 
-- ~~¿Apruebas probar la opción C, con la regla de suavizado fijada antes de mirar resultados?~~ Reemplazado por la sección 7.
-- ~~¿Quieres que la regla exacta la escriba yo, o que te la presente antes de ejecutar?~~
+- **La etiqueta casi no sigue a la demanda.** Entre el 35 % y el 70 %, el ciclo de la etiqueta va de 121 a 202 s, sin tendencia clara. Dos variantes de la misma familia difieren en 4,3 s por tramo verde, igual en los dos regímenes.
+- **La causa probable:** la etiqueta siempre es uno de los mismos 41 planes, y en la práctica uno de 16. Entre planes de demora casi igual, la elección salta de uno a otro. Esto **no se probó.**
+- En demora casi no importa: hasta el 70 %, XGBoost queda a 2,6 s de la etiqueta. **Sí importa para el criterio de precisión** (D17, punto 4), que compara los verdes con la etiqueta.
+- **Desde el 75 %, la búsqueda deja menos planes elegibles:** de 3 a 28 de los 41 (mediana 18), contra una mediana de 30 hasta el 70 %. Es porque la búsqueda no admite colapsos.
 
-## 7. Revisión antes de aprobar (2026-11-27, a pedido del PO)
+## 5. Opciones y recomendación
 
-El PO pidió revisar las recomendaciones. Se encontraron tres problemas que **cambian la recomendación.**
-
-### 7.1 Techo: aunque el modelo acertara la etiqueta siempre, no le ganaría a la mediana
-
-- En la selección de DEV25, la mediana se simuló con las semillas 2001 a 2013 (D19). **Son las mismas semillas con que se midió a los finalistas.** Por eso se puede comparar directo la demora de la etiqueta con la de la mediana en los 21 escenarios de validación.
-- **Demora media de la etiqueta: 58,6 s/veh. Mediana: 59,9. XGBoost: 70,0.**
-- Un modelo perfecto, que propusiera siempre la etiqueta, ganaría por **1,3 s**. La regla de selección (D17 de DEV16) pide **más de 2 s**. **Ningún modelo puede ganarle a la mediana con estas etiquetas,** con o sin suavizado.
-- Esa cifra es incluso optimista: el ganador se eligió con esas mismas semillas.
-
-### 7.2 En demanda alta, la mediana es mejor que la etiqueta
-
-En 7 de los 21 escenarios, el plan fijo de la mediana demora menos que el «mejor plan encontrado» por la búsqueda:
-
-| Escenario | Etiqueta | Mediana |
+| # | Opción | Juicio con las cifras verificadas |
 |---|---|---|
-| P1-N100-V02 | 110,4 | **71,3** |
-| P1-N100-V01 | 86,4 | **54,3** |
-| P2-N095-V02 | 129,6 | **105,5** |
-| P1-N095-V01 | 97,1 | **76,1** |
-| P1-N095-V02 | 73,8 | **62,8** |
-| P3-N075-V01 | 60,9 | **54,6** |
-| P3-N045-V02 | 39,3 | **37,4** |
+| A | Aceptar la mediana para todo | Desperdicia la ventaja que XGBoost muestra hasta el 70 % |
+| B | Más semillas de finalistas | **No sirve.** Desde el 75 %, llevar el error a 2 s pediría más de cien semillas por plan. Hasta el 70 %, casi siempre basta con 13 |
+| C | Etiqueta suavizada (promedio de finalistas empatados) | **No ahora.** Hasta el 70 %, la ganancia posible es de 2,6 s como mucho. Desde el 75 %, promedia planes que no se distinguen. Además, el documento 01 pide que la etiqueta sea un plan encontrado y medido |
+| D | Más finalistas y más semillas de búsqueda (+65 % de costo) | No ataca el problema del 75 % o más |
+| E | Que el modelo aprenda la demora de cada plan | Cambia el diseño. No ahora |
+| **F** | **Tratar aparte la demanda alta, en el protocolo** | **Recomendada.** Ataca el único régimen donde el método falla |
 
-- La búsqueda sí probó ciclos largos: 28 de los 41 candidatos tienen 180 s o más.
-- **Lo que falla es la búsqueda:** 40 planes al azar, ordenados con 3 semillas, no encuentran el mejor plan cuando la demanda es alta.
-- El problema no es solo el ruido entre finalistas, que es lo único que corrige la opción C.
+**Recomendación:**
 
-### 7.3 La opción C choca con el diseño
+1. **No simular nada ahora.** Ninguna de las pruebas propuestas antes, ni la C ni el refinado de la búsqueda, daría una respuesta clara:
+   - desde el 75 %, el ruido entre semillas tapa cualquier diferencia;
+   - hasta el 70 %, queda poco por ganar.
+2. **Llevar al asesor la opción F para congelar el protocolo.** El documento 03 ya lo pide: «la regla debe revisarse con el investigador y el asesor para demanda saturada». Tres decisiones:
+   - **F1. Cómo se reconoce la demanda alta:** un criterio medible y fijado antes, por ejemplo la proporción de semillas que colapsan con el plan actual.
+   - **F2. Qué se hace con ella**, eligiendo una de tres:
+     - (a) dejarla fuera del alcance del estimador e informarla aparte;
+     - (b) ordenar los planes primero por cuántas semillas colapsan y después por demora;
+     - (c) que el estimador proponga ahí un plan prudente fijo.
+   - **F3. Evaluación separada por régimen**, declarada en el protocolo antes de ver la prueba. Así, unos pocos escenarios saturados no deciden todo el resultado.
+3. **Mejora secundaria, para cuando se diseñe la búsqueda principal:** que cada escenario tenga planes candidatos propios o un refinado alrededor del mejor, en vez de los mismos 41 para todos. Su costo se estimaría en un F0 aparte.
+4. **Pregunta clave para la tesis:** ¿en qué régimen cae el cruce real en hora punta? Depende de los conteos (DEV22) y de la calibración. Si cae en 75 % o más, el caso principal está en la zona difícil, y F2 es la decisión más importante.
 
-- El documento 01 dice: «la etiqueta contiene el **mejor plan encontrado**, … métricas y regla de selección». Un promedio de verdes es un plan que **nunca se simuló** y no tiene métricas.
-- Para usarla habría que simular ese plan promedio y cambiar el diseño, con el asesor.
-- **Además, el nombre confunde:** «opción C» se parece a la «regla C» de DEC06, que es otra cosa.
+## 6. Qué se corrigió frente a las versiones anteriores
 
-### 7.4 Recomendación corregida
+| Versión | Afirmación | Por qué estaba mal |
+|---|---|---|
+| 1.ª (`fa1e9c5`) | «13 semillas bastan; el problema no es de semillas» | Es cierto hasta el 70 % y falso desde el 75 %. Eran medianas de dos regímenes mezclados |
+| 1.ª | Recomendaba la opción C | No se había medido cuánto podía ganar ni en qué régimen |
+| 2.ª (`7c63ec2`) | «Ningún modelo puede ganarle a la mediana» | Un modelo puede proponer planes mejores que la etiqueta. Y la diferencia global de 1,3 s tenía un error de ±2,8 s por las semillas |
+| 2.ª | «En 5 escenarios de demanda alta la mediana gana por 11 a 39 s» | Se comparó sin medir el error. Con el error pareado, son empates salvo 1 a favor de la mediana y 1 a favor de la etiqueta |
+| 3.ª (`71917d6`) | Refinar la búsqueda en escenarios de demanda alta, cerca de 1 hora | Con un error de 14 s por escenario, la prueba no podría mostrar nada |
 
-1. **No probar la opción C.** Por 7.1, su resultado ya se sabe: no puede pasar la regla de los 2 s.
-2. **El cuello de botella es la búsqueda de etiquetas.** La propuesta para el asesor, al congelar el protocolo, es una búsqueda mejor:
-   - **(F1)** refinar alrededor del mejor plan, probando planes vecinos;
-   - **(F2)** pasar a finalistas a más de 3 planes (la opción D);
-   - **(F3)** comprobar en la validación que la etiqueta no pierda contra la mediana.
-   - Costo y diseño exactos en un F0 aparte, si el PO lo aprueba.
-3. **Prueba barata antes de decidir (unos 30 min de SUMO, solo con escenarios de desarrollo):** refinar la búsqueda en los 7 escenarios de 7.2 y ver si aparece un plan mejor que la mediana. Si aparece, la búsqueda era el problema. Si no, la mediana ya está cerca del óptimo y conviene la opción A.
-4. **Las cifras son sintéticas y sin calibrar.** Lo que se decida se vuelve a medir con los autos calibrados.
+**La lección:** comparar siempre con el error de la diferencia y separar por régimen antes de sacar conclusiones. El script ahora hace las dos cosas.
 
-### 7.5 Segunda revisión (2026-11-27): correcciones a 7.1–7.4
+## 7. Lo que necesito del PO
 
-- **Comprobado:** la selección de DEV25 usó las semillas 2001 a 2013 y contó las semillas incompletas con su cota inferior. Es lo mismo que en los finalistas (D17 de DEV16), así que la comparación de 7.1 vale.
-- **7.1 decía demasiado.** «Ningún modelo puede ganarle a la mediana» es falso. Lo correcto: **un modelo que copie las etiquetas no puede ganarle por más de 2 s.** Un modelo puede proponer planes distintos de la etiqueta y mejores que ella; la propia mediana lo hace, y D17 lo dice: «un plan puede alejarse de la etiqueta y funcionar igual de bien».
-- **Sobre la opción C:** 7.1 no prueba que falle. Igual no se recomienda, por 7.3 y porque solo promedia los 3 finalistas. En demanda alta, esos finalistas son peores que la mediana.
-- **7.2 mezclaba casos.** De los 7 escenarios:
-  - **5 son de demanda alta** (95 % y 100 %). Ahí la mediana gana por 11 a 39 s.
-  - P3-N075-V01 es de demanda media.
-  - P3-N045-V02 es de demanda baja. Su diferencia, 1,9 s, es menor que el epsilon de 2 s: **es un empate, no cuenta.**
-  - En los 7 escenarios de demanda alta de la validación, la mediana gana en 5.
-- **La prueba propuesta en 7.4 (3) estaba mal diseñada:**
-  - Usaba escenarios de **validación**. Ajustar la búsqueda con ellos contamina la validación, que después elige el modelo.
-  - Elegía los 7 donde la etiqueta salió peor. Ahí cualquier repetición «mejora» un poco solo por azar.
-  - Las semillas: confirmar con las mismas 2001 a 2013 repite el sesgo del ganador. Las 3001 a 3013 están reservadas para la evaluación final.
-  - **Diseño corregido:**
-    - escenarios de **entrenamiento** con demanda de 95 % o más, elegidos por esa regla y no por cómo les fue;
-    - **reglas de vecindad fijadas por escrito antes de correr;**
-    - confirmación del refinado, de la etiqueta y de la mediana con semillas nuevas (4001 a 4013).
-  - **Costo corregido:**
-    - unas 100 simulaciones por escenario, es decir **cerca de 1 hora** para unos 12 escenarios;
-    - más el código del refinado, que se guarda en git **antes** de producir datos;
-    - todo rotulado como exploración de desarrollo.
-
-**Cómo se calculó 7.1 y 7.2:** las demoras de la mediana y de XGBoost vienen de la tabla del acta `2026-11-24-dev25-f0-plan-provisional.md`. Las de la etiqueta salen de `finalist_scores` de cada traza. Si el PO aprueba seguir, el cálculo se agrega a `scripts/ruido_etiquetas.py` para que quede reproducible.
+1. ¿Llevamos la opción F (F1, F2 y F3) al asesor, como insumo para congelar el protocolo?
+2. Mientras tanto, ¿confirmas que no se simula nada más para H1?
