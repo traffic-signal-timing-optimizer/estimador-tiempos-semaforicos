@@ -346,6 +346,8 @@ def summarize(data_root: Path, config_path: Path) -> int:
             if r["variant"] == baseline["variant"]:
                 r["variant"] = "V0"
     variants = ["V0", *[v for v in config["variants"] if v != "V0"]]
+    if baseline is not None:
+        expected += len(config["scenarios"]) * 2 * len(config["seeds"])
     if len(records) != expected:
         print(f"aviso: hay {len(records)} semillas de {expected}", flush=True)
     crit = config["criteria"]

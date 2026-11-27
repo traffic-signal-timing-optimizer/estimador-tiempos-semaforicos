@@ -38,8 +38,8 @@ Escrito para: el Product Owner, que aprobó la prueba corta de H2, y el asesor, 
 
 | Lugar donde se traban los autos | Teletransportes V0 | Teletransportes V1 |
 |---|---|---|
-| **Giro a la izquierda desde Javier Prado hacia Los Frutales sur, segundo tramo** (carril interno `_24`) | 47 | **44** |
-| Los Frutales de frente hacia el sur (carril interno `_6`) | 47 | 0 |
+| **Giro a la izquierda desde Javier Prado oeste a este hacia Los Frutales norte, segundo tramo** (carril interno `_24`) | 47 | **44** |
+| Los Frutales de frente, de sur a norte (carril interno `_6`) | 47 | 0 |
 | Entradas de Los Frutales, esperando ceder el paso o en cola | 134 | 22 |
 | Otros sitios, sobre todo las colas de Javier Prado | 171 | 6 |
 | **Total** | **399** | **72** |
@@ -81,7 +81,13 @@ Antes de hacerlo necesito tus respuestas a las preguntas 2 y 3 del acta F0. La p
 
 ## 4. Lo que necesito del PO
 
-1. **Sobre el cruce real**, el giro a la izquierda desde Javier Prado hacia Los Frutales sur:
+1. **Sobre el cruce real**, el giro a la izquierda desde Javier Prado oeste a este hacia Los Frutales norte:
    - ¿Se hace en dos tramos, con espera en el separador, o de una sola vez?
    - ¿El segundo tramo tiene ámbar?
 2. **¿Me autorizas a corregir una copia de la red y del programa del semáforo** para S1? No toco la original ni el repositorio del escenario.
+
+## 5. Continúa
+
+- El PO respondió (2026-11-27): en el cruce real, un solo ámbar sirve a Javier Prado oeste a este, de frente y en el giro, y después todo pasa a rojo. Autorizó la copia con ese ámbar.
+- Resultado: `2026-11-27-h2-f1b-ambar.md`.
+- Los nombres de norte y sur de Los Frutales se corrigieron (ver la sección 9 del acta F0).

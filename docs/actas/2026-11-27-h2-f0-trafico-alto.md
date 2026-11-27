@@ -34,13 +34,13 @@ Una semilla colapsa si tiene más de 1 teletransporte, más de 1 choque o más d
 
 | Sitio | Qué pasa | Teletransportes de la muestra (35 % / 100 %) |
 |---|---|---|
-| Interior del cruce, carril `_24`: giro a la izquierda desde Javier Prado hacia Los Frutales sur (segundo tramo) | El auto queda detenido **dentro del cruce** | 70 / 104 |
-| Los Frutales, entrada desde el sur (`282567283#5`) | El auto espera ceder el paso y nunca puede | 57 / 85 |
-| Interior del cruce, carril `_6`: Los Frutales de frente hacia el sur | Detenido dentro del cruce | 50 / 93 |
-| Los Frutales, entrada desde el norte (`88161175#3`) | Espera ceder el paso | 39 / 54 |
+| Interior del cruce, carril `_24`: giro a la izquierda desde Javier Prado oeste a este hacia Los Frutales norte (segundo tramo) | El auto queda detenido **dentro del cruce** | 70 / 104 |
+| Los Frutales, entrada desde el norte (`282567283#5`) | El auto espera ceder el paso y nunca puede | 57 / 85 |
+| Interior del cruce, carril `_6`: Los Frutales de frente, de sur a norte | Detenido dentro del cruce | 50 / 93 |
+| Los Frutales, entrada desde el sur (`88161175#3`) | Espera ceder el paso | 39 / 54 |
 | Javier Prado antes del cruce (`279893869#3`, `#5`) | Cola que no avanza, sobre todo con demanda alta | 32 / 93 |
 
-Los dos carriles internos que se traban van a **la misma salida**: Los Frutales hacia el sur, pasando Javier Prado (`282567282#2`).
+Los dos carriles internos que se traban van a **la misma salida**: Los Frutales hacia el norte, pasando Javier Prado (`282567282#2`).
 
 ## 3. Tres defectos de la red y del semáforo (verificado)
 
@@ -49,16 +49,16 @@ Los dos carriles internos que se traban van a **la misma salida**: Los Frutales 
    | Tramo | Calle | Largo | Carriles |
    |---|---|---|---|
    | `282567279#1` | Javier Prado, salida al este | **0,2 m** | 4 |
-   | `282567283#2` y `282567283#5` | Los Frutales, entrada desde el sur | **0,2 m** cada uno | 3 y 2 |
-   | `88161175#2` | Los Frutales, entrada desde el norte | **0,2 m** | 2 |
-   | `282567282#6` | Los Frutales, salida al sur | 0,6 m | 2 |
-   | `282567282#2` | Los Frutales, salida al sur (la que se llena) | **0,7 m** | 3 |
-   | `279893869#6` | Javier Prado, entrada desde el oeste | 3,9 m | 4 |
-   | `282567282#4` | Los Frutales, salida al sur | 7,2 m | 2 |
+   | `282567283#2` y `282567283#5` | Los Frutales, entrada desde el norte | **0,2 m** cada uno | 3 y 2 |
+   | `88161175#2` | Los Frutales, entrada desde el sur | **0,2 m** | 2 |
+   | `282567282#6` | Los Frutales, salida al norte | 0,6 m | 2 |
+   | `282567282#2` | Los Frutales, salida al norte (la que se llena) | **0,7 m** | 3 |
+   | `279893869#6` | Javier Prado, entrada desde el este | 3,9 m | 4 |
+   | `282567282#4` | Los Frutales, salida al norte | 7,2 m | 2 |
 
    **Están justo en las entradas y salidas donde se traban los autos.** Estos tramos mínimos suelen salir al importar el mapa de OpenStreetMap y son una causa conocida de bloqueos en SUMO.
-2. **Un giro pasa de verde a rojo sin ámbar** (señal 23): el segundo tramo del giro a la izquierda desde Javier Prado hacia Los Frutales sur. SUMO lo avisa en cada corrida. Los autos que ya entraron a ese segundo tramo quedan atrapados dentro del cruce cuando empieza la fase de Los Frutales. Ahí compiten por la misma salida con los que van de frente por Los Frutales. **Coincide con el sitio que más se traba.**
-3. **Un giro nunca recibe verde** (señal 9: de la calle `1436359637#0` a Los Frutales norte). SUMO lo avisa, pero **ninguna ruta lo usa**, así que no influye.
+2. **Un giro pasa de verde a rojo sin ámbar** (señal 23): el segundo tramo del giro a la izquierda desde Javier Prado oeste a este hacia Los Frutales norte. SUMO lo avisa en cada corrida. Los autos que ya entraron a ese segundo tramo quedan atrapados dentro del cruce cuando empieza la fase de Los Frutales. Ahí compiten por la misma salida con los que van de frente por Los Frutales. **Coincide con el sitio que más se traba.**
+3. **Un giro nunca recibe verde** (señal 9: de la calle `1436359637#0` a Los Frutales sur). SUMO lo avisa, pero **ninguna ruta lo usa**, así que no influye.
 
 **Causa probable, todavía no probada:** los tramos mínimos y el giro atrapado sin ámbar hacen que los autos se bloqueen dentro del cruce. SUMO resuelve el bloqueo sacándolos de la red a los 300 s. Por eso cada semilla termina «limpia» o «colapsada», según si ocurrió un bloqueo o no. Con más tráfico pasa más seguido, y ahí está el gran ruido entre semillas.
 
@@ -117,7 +117,16 @@ Proponer que la recepción de un caso **avise** de los tramos de menos de 7,5 m 
 
 1. ¿Apruebas F1, la prueba de S2 y S3 con las 1 040 simulaciones y el pequeño cambio de código?
 2. **Sobre el cruce real:**
-   - El giro a la izquierda desde Javier Prado hacia Los Frutales sur, ¿se hace en dos tramos, con una zona de espera en el separador?
+   - El giro a la izquierda desde Javier Prado oeste a este hacia Los Frutales norte, ¿se hace en dos tramos, con una zona de espera en el separador?
    - ¿Ese giro tiene ámbar propio?
    - Lo necesito para S1, si hace falta.
 3. Si llega a hacer falta S1, ¿me autorizas a corregir **una copia** de la red, sin tocar la original ni el repositorio del escenario?
+
+## 9. Corrección de nombres (2026-11-27, después de F1)
+
+En la primera versión de esta acta estaban **invertidos el norte y el sur de Los Frutales**, y la entrada `279893869#6` figuraba como «desde el oeste». Se corrigió con las coordenadas de la red y los grupos de verde del caso (`jp_oeste_este_flecha`, `frutales_norte` y `frutales_sur`):
+
+- el giro que se traba es el de **Javier Prado oeste a este hacia Los Frutales norte**;
+- `282567283#5` es la entrada **desde el norte**, `88161175#3` la entrada **desde el sur**, y `282567282#2` la salida **al norte**.
+
+Las cifras y los identificadores de la red no cambian.
