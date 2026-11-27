@@ -110,3 +110,7 @@ Demora media en s/veh, con las semillas 2001 a 2013.
 
 1. ¿Llevamos la opción F (F1, F2 y F3) al asesor, como insumo para congelar el protocolo?
 2. Mientras tanto, ¿confirmas que no se simula nada más para H1?
+
+## 8. Continúa en H2
+
+El diagnóstico del tráfico alto sigue en `2026-11-27-h2-f0-trafico-alto.md`. Buena parte de los colapsos viene de defectos de la red y del semáforo del caso (tramos de 0,2 a 0,7 m, giro sin ámbar), no del método. La opción F de la sección 5 queda en pausa hasta probar los arreglos de H2. «Primero colapsos y luego demora», F2 (b), queda descartada: da el mismo ganador solo el 44 % de las veces con dos mitades de semillas.
