@@ -157,6 +157,9 @@ def test_the_allowed_sumo_options_are_written(tmp_path: Path) -> None:
     request = request_for(tmp_path, sumo_options={"collision.check-junctions": False})
     config = xml(build_inputs(request, MOMENT), CONFIG_FILE)
     assert value(config, "processing/collision.check-junctions") == "false"
+    request = request_for(tmp_path, sumo_options={"ignore-junction-blocker": 60.0})
+    config = xml(build_inputs(request, MOMENT), CONFIG_FILE)
+    assert value(config, "processing/ignore-junction-blocker") == "60"
 
 
 def test_another_sumo_seed_is_written_and_recorded(tmp_path: Path) -> None:
@@ -607,6 +610,9 @@ def test_another_boundary_policy_is_refused(tmp_path: Path) -> None:
         ({"lateral-resolution": float("nan")}, "sumo_options.lateral-resolution"),
         ({"lateral-resolution": float("inf")}, "sumo_options.lateral-resolution"),
         ({"collision.check-junctions": 1}, "sumo_options.collision.check-junctions"),
+        ({"ignore-junction-blocker": 0}, "sumo_options.ignore-junction-blocker"),
+        ({"ignore-junction-blocker": -1}, "sumo_options.ignore-junction-blocker"),
+        ({"ignore-junction-blocker": True}, "sumo_options.ignore-junction-blocker"),
     ],
 )
 def test_sumo_options_outside_the_list_or_with_a_bad_value_are_refused(

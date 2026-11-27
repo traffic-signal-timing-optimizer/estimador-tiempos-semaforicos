@@ -102,8 +102,13 @@ XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n'
 CSV_DELIMITER = ";"
 # Red vacía al inicio y rutas fijas, sin recalcularlas (D11, ajustada en F2).
 ALLOWED_BOUNDARY_POLICIES = frozenset({"DEMO_EMPTY_START_FIXED_ROUTES", "sin-semaforos-vecinos"})
-# Opciones de SUMO admitidas (D14) y el tipo de su valor.
-SUMO_OPTIONS: Mapping[str, type] = {"lateral-resolution": float, "collision.check-junctions": bool}
+# Opciones de SUMO admitidas (D14) y el tipo de su valor. ``ignore-junction-blocker`` (H2): un
+# auto deja de esperar a otro que bloquea el cruce después de esos segundos.
+SUMO_OPTIONS: Mapping[str, type] = {
+    "lateral-resolution": float,
+    "collision.check-junctions": bool,
+    "ignore-junction-blocker": float,
+}
 REQUIRED_OUTPUTS = (
     "tripinfo-output",
     "tripinfo-output.write-unfinished",
