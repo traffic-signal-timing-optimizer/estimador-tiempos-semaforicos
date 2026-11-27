@@ -64,5 +64,53 @@ El problema es que **muchos planes distintos dan casi la misma demora**. El "ter
 
 ## 6. Lo que necesito del PO
 
-- ¿Apruebas probar la opción C, con la regla de suavizado fijada antes de mirar resultados?
-- ¿Quieres que la regla exacta la escriba yo, o que te la presente antes de ejecutar?
+- ~~¿Apruebas probar la opción C, con la regla de suavizado fijada antes de mirar resultados?~~ Reemplazado por la sección 7.
+- ~~¿Quieres que la regla exacta la escriba yo, o que te la presente antes de ejecutar?~~
+
+## 7. Revisión antes de aprobar (2026-11-27, a pedido del PO)
+
+El PO pidió revisar las recomendaciones. Se encontraron tres problemas que **cambian la recomendación.**
+
+### 7.1 Techo: aunque el modelo acertara la etiqueta siempre, no le ganaría a la mediana
+
+- En la selección de DEV25, la mediana se simuló con las semillas 2001 a 2013 (D19). **Son las mismas semillas con que se midió a los finalistas.** Por eso se puede comparar directo la demora de la etiqueta con la de la mediana en los 21 escenarios de validación.
+- **Demora media de la etiqueta: 58,6 s/veh. Mediana: 59,9. XGBoost: 70,0.**
+- Un modelo perfecto, que propusiera siempre la etiqueta, ganaría por **1,3 s**. La regla de selección (D17 de DEV16) pide **más de 2 s**. **Ningún modelo puede ganarle a la mediana con estas etiquetas,** con o sin suavizado.
+- Esa cifra es incluso optimista: el ganador se eligió con esas mismas semillas.
+
+### 7.2 En demanda alta, la mediana es mejor que la etiqueta
+
+En 7 de los 21 escenarios, el plan fijo de la mediana demora menos que el «mejor plan encontrado» por la búsqueda:
+
+| Escenario | Etiqueta | Mediana |
+|---|---|---|
+| P1-N100-V02 | 110,4 | **71,3** |
+| P1-N100-V01 | 86,4 | **54,3** |
+| P2-N095-V02 | 129,6 | **105,5** |
+| P1-N095-V01 | 97,1 | **76,1** |
+| P1-N095-V02 | 73,8 | **62,8** |
+| P3-N075-V01 | 60,9 | **54,6** |
+| P3-N045-V02 | 39,3 | **37,4** |
+
+- La búsqueda sí probó ciclos largos: 28 de los 41 candidatos tienen 180 s o más.
+- **Lo que falla es la búsqueda:** 40 planes al azar, ordenados con 3 semillas, no encuentran el mejor plan cuando la demanda es alta.
+- El problema no es solo el ruido entre finalistas, que es lo único que corrige la opción C.
+
+### 7.3 La opción C choca con el diseño
+
+- El documento 01 dice: «la etiqueta contiene el **mejor plan encontrado**, … métricas y regla de selección». Un promedio de verdes es un plan que **nunca se simuló** y no tiene métricas.
+- Para usarla habría que simular ese plan promedio y cambiar el diseño, con el asesor.
+- **Además, el nombre confunde:** «opción C» se parece a la «regla C» de DEC06, que es otra cosa.
+
+### 7.4 Recomendación corregida
+
+1. **No probar la opción C.** Por 7.1, su resultado ya se sabe: no puede pasar la regla de los 2 s.
+2. **El cuello de botella es la búsqueda de etiquetas.** La propuesta para el asesor, al congelar el protocolo, es una búsqueda mejor:
+   - **(F1)** refinar alrededor del mejor plan, probando planes vecinos;
+   - **(F2)** pasar a finalistas a más de 3 planes (la opción D);
+   - **(F3)** comprobar en la validación que la etiqueta no pierda contra la mediana.
+   - Costo y diseño exactos en un F0 aparte, si el PO lo aprueba.
+3. **Prueba barata antes de decidir (unos 30 min de SUMO, solo con escenarios de desarrollo):** refinar la búsqueda en los 7 escenarios de 7.2 y ver si aparece un plan mejor que la mediana. Si aparece, la búsqueda era el problema. Si no, la mediana ya está cerca del óptimo y conviene la opción A.
+4. **Las cifras son sintéticas y sin calibrar.** Lo que se decida se vuelve a medir con los autos calibrados.
+
+**Cómo se calculó 7.1 y 7.2:** las demoras de la mediana y de XGBoost vienen de la tabla del acta `2026-11-24-dev25-f0-plan-provisional.md`. Las de la etiqueta salen de `finalist_scores` de cada traza. Si el PO aprueba seguir, el cálculo se agrega a `scripts/ruido_etiquetas.py` para que quede reproducible.
