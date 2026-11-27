@@ -5,8 +5,8 @@ Escrito para: el Product Owner, que delegó buscar una solución para el tráfic
 - **Orden del PO (2026-11-27):** «analices el caso y encuentres una solución cuando se ve con mucho tráfico. Busca opciones para poder mejorar o arreglar el problema».
 - **Punto de partida:** acta H1 consolidada (`2026-11-27-h1-f0-ruido-de-la-etiqueta.md`). Desde el 75 % de la demanda, las 13 semillas no distinguen un plan de otro, porque algunas colapsan y otras no.
 - **Qué se hizo:** un diagnóstico de solo lectura. **No se simuló nada.** Se usaron:
-  - las 112 búsquedas de DEV24, con 21 840 semillas;
-  - el registro de SUMO de 1 400 corridas con teletransporte, 100 por nivel;
+  - las 112 búsquedas de DEV24, con 18 144 semillas;
+  - el registro de SUMO de 1 391 corridas con teletransporte, hasta 100 por nivel (al 35 % solo había 91);
   - la red y el programa del semáforo de una corrida de ejemplo.
 - **Código:** `scripts/diagnostico_colapsos.py` (commit `a32eac3`).
 - **Resultado:** `datos/evidencia/h2-trafico-alto/diagnostico-dev24-provisional.json`.
@@ -37,7 +37,7 @@ Una semilla colapsa si tiene más de 1 teletransporte, más de 1 choque o más d
 | Interior del cruce, carril `_24`: giro a la izquierda desde Javier Prado hacia Los Frutales sur (segundo tramo) | El auto queda detenido **dentro del cruce** | 70 / 104 |
 | Los Frutales, entrada desde el sur (`282567283#5`) | El auto espera ceder el paso y nunca puede | 57 / 85 |
 | Interior del cruce, carril `_6`: Los Frutales de frente hacia el sur | Detenido dentro del cruce | 50 / 93 |
-| Los Frutales, entrada desde el norte (`88161175#3`) | Espera ceder el paso | 39 / — |
+| Los Frutales, entrada desde el norte (`88161175#3`) | Espera ceder el paso | 39 / 54 |
 | Javier Prado antes del cruce (`279893869#3`, `#5`) | Cola que no avanza, sobre todo con demanda alta | 32 / 93 |
 
 Los dos carriles internos que se traban van a **la misma salida**: Los Frutales hacia el sur, pasando Javier Prado (`282567282#2`).
