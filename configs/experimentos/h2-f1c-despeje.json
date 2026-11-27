@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0.0",
+  "experiment_id": "H2-F1C-DESPEJE",
+  "kind": "development",
+  "description": "H2 S1, segundo cambio (PO, 2026-11-27: «sí, te autorizo el paso 1 y el 2»). Copia del caso y de la red ORIGINALES en la que, durante los tramos de Los Frutales (t5, t6 y t7), las señales del segundo tramo del giro a la izquierda de Javier Prado oeste a este (23, 24 y 25) pasan de rojo a verde cediendo el paso (g). En el cruce real, el auto que ya pasó el cruce peatonal termina el giro cuando arranca Los Frutales, sin todo rojo (PO, 2026-11-27). La entrada al giro (13, 15 y 16) sigue en rojo: solo salen los que ya estaban adentro. Sin ámbar nuevo. Mismos escenarios, planes y semillas que F1; la referencia V0 es la de F1.",
+  "case": "caso-001",
+  "scenario_set": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4",
+  "protocol_file": "derivados/protocolos/caso-001/dev24-provisional.json",
+  "routes_file": "escenarios/caso-001/rutas.json",
+  "vehicle_types_file": "escenarios/caso-001/tipos.json",
+  "rule": "selection-1.2.0 (la misma clasificación de semillas de DEV24)",
+  "scenarios": [
+    "P1-N035-V01-S01",
+    "P1-N035-V02-S01",
+    "P4-N055-V01-S01",
+    "P4-N055-V02-S01",
+    "P1-N075-V01-S01",
+    "P1-N075-V02-S01",
+    "P1-N090-V01-S01",
+    "P1-N090-V02-S01",
+    "P2-N100-V01-S01",
+    "P2-N100-V02-S01"
+  ],
+  "scenario_rule": "en los niveles 35, 55, 75, 90 y 100 %, la primera familia de entrenamiento en orden alfabético, con sus dos variantes",
+  "plans": {
+    "current_plan": {
+      "durations_from_program": "derivados/programas/caso-001/20261031T041338Z_63437585"
+    },
+    "median": {
+      "selection": "derivados/selecciones/caso-001/20261124T084331Z_e806c744",
+      "candidate": "median"
+    }
+  },
+  "seeds": [
+    6001,
+    6002,
+    6003,
+    6004,
+    6005,
+    6006,
+    6007,
+    6008,
+    6009,
+    6010,
+    6011,
+    6012,
+    6013
+  ],
+  "base_sumo_options": {
+    "collision.check-junctions": true,
+    "lateral-resolution": 0.8
+  },
+  "variants": {
+    "D0": {
+      "description": "como hoy, con permiso para despejar el giro en t5 a t7",
+      "sumo_options": {},
+      "drain_factor": 1.0
+    }
+  },
+  "criteria": {
+    "low_levels": [
+      35,
+      55
+    ],
+    "high_levels": [
+      75,
+      90,
+      100
+    ],
+    "C1": "en los niveles bajos, la proporción de semillas que colapsan (o quedan sin cifras) es de 1 % o menos",
+    "C2": "en los niveles altos, la mediana, sobre cada par escenario y plan, de la desviación de la demora entre las 13 semillas es a lo sumo la mitad de la de V0",
+    "C3": "los choques totales no superan a los de V0, y en los niveles bajos la demora media de las semillas limpias en V0 cambia menos de 5 % frente a V0, semilla por semilla",
+    "C4": "se informan los autos atendidos (terminados sobre pedidos) y la cola media; no decide",
+    "pass": "una variante sirve si cumple C1, C2 y C3",
+    "note": "V0 es la de F1 (red original), con las mismas semillas"
+  },
+  "case_folder": "casos-copias/caso-001-h2-despeje",
+  "evidence_folder": "evidencia/h2-trafico-alto/f1c-despeje",
+  "baseline": {
+    "journal": "evidencia/h2-trafico-alto/f1/bitacora.jsonl",
+    "variant": "V0"
+  }
+}
