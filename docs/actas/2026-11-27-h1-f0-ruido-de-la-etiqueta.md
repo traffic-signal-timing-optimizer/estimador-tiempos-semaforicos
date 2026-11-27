@@ -113,4 +113,27 @@ En 7 de los 21 escenarios, el plan fijo de la mediana demora menos que el «mejo
 3. **Prueba barata antes de decidir (unos 30 min de SUMO, solo con escenarios de desarrollo):** refinar la búsqueda en los 7 escenarios de 7.2 y ver si aparece un plan mejor que la mediana. Si aparece, la búsqueda era el problema. Si no, la mediana ya está cerca del óptimo y conviene la opción A.
 4. **Las cifras son sintéticas y sin calibrar.** Lo que se decida se vuelve a medir con los autos calibrados.
 
+### 7.5 Segunda revisión (2026-11-27): correcciones a 7.1–7.4
+
+- **Comprobado:** la selección de DEV25 usó las semillas 2001 a 2013 y contó las semillas incompletas con su cota inferior. Es lo mismo que en los finalistas (D17 de DEV16), así que la comparación de 7.1 vale.
+- **7.1 decía demasiado.** «Ningún modelo puede ganarle a la mediana» es falso. Lo correcto: **un modelo que copie las etiquetas no puede ganarle por más de 2 s.** Un modelo puede proponer planes distintos de la etiqueta y mejores que ella; la propia mediana lo hace, y D17 lo dice: «un plan puede alejarse de la etiqueta y funcionar igual de bien».
+- **Sobre la opción C:** 7.1 no prueba que falle. Igual no se recomienda, por 7.3 y porque solo promedia los 3 finalistas. En demanda alta, esos finalistas son peores que la mediana.
+- **7.2 mezclaba casos.** De los 7 escenarios:
+  - **5 son de demanda alta** (95 % y 100 %). Ahí la mediana gana por 11 a 39 s.
+  - P3-N075-V01 es de demanda media.
+  - P3-N045-V02 es de demanda baja. Su diferencia, 1,9 s, es menor que el epsilon de 2 s: **es un empate, no cuenta.**
+  - En los 7 escenarios de demanda alta de la validación, la mediana gana en 5.
+- **La prueba propuesta en 7.4 (3) estaba mal diseñada:**
+  - Usaba escenarios de **validación**. Ajustar la búsqueda con ellos contamina la validación, que después elige el modelo.
+  - Elegía los 7 donde la etiqueta salió peor. Ahí cualquier repetición «mejora» un poco solo por azar.
+  - Las semillas: confirmar con las mismas 2001 a 2013 repite el sesgo del ganador. Las 3001 a 3013 están reservadas para la evaluación final.
+  - **Diseño corregido:**
+    - escenarios de **entrenamiento** con demanda de 95 % o más, elegidos por esa regla y no por cómo les fue;
+    - **reglas de vecindad fijadas por escrito antes de correr;**
+    - confirmación del refinado, de la etiqueta y de la mediana con semillas nuevas (4001 a 4013).
+  - **Costo corregido:**
+    - unas 100 simulaciones por escenario, es decir **cerca de 1 hora** para unos 12 escenarios;
+    - más el código del refinado, que se guarda en git **antes** de producir datos;
+    - todo rotulado como exploración de desarrollo.
+
 **Cómo se calculó 7.1 y 7.2:** las demoras de la mediana y de XGBoost vienen de la tabla del acta `2026-11-24-dev25-f0-plan-provisional.md`. Las de la etiqueta salen de `finalist_scores` de cada traza. Si el PO aprueba seguir, el cálculo se agrega a `scripts/ruido_etiquetas.py` para que quede reproducible.
