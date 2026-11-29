@@ -27,11 +27,18 @@ La base de datos no se tocó. `model active` sigue diciendo «No hay modelo acti
 
 **Ganador: XGBoost.** Factibilidad y cobertura empatan al 100 %; la demora simulada empata (diferencia de 0,32 s, intervalo de −0,84 a +1,38 s, dentro del margen de 2 s); decide la precisión: XGBoost se equivoca 1,14 s menos en los verdes (margen de 1 s).
 
-- **Las «correcciones» de XGBoost** son solo el redondeo a segundos enteros (regla PLAN-03); los cambios son de 0,0 a 0,4 s.
+- **Las «correcciones» de XGBoost** son solo el redondeo a segundos enteros (regla PLAN-03); los cambios son de menos de 0,5 s (máximo 0,47 s; corregido el 2026-11-29).
 - **Frente al plan vigente** los dos bajan la demora unos 29 s (intervalos de −50 a −12 s). Con las etiquetas anteriores eran 28 y 18 s.
-- **Cambió el ganador:** en DEV25 provisional ganó la mediana, por 10 s de demora. Aquella diferencia venía del ruido de las motos: con la simulación corregida los colapsos pasaron de 28, 43 y 38 de 286 semillas a 2, 1 y 1.
+- **Cambió el ganador:** en DEV25 provisional ganó la mediana, por 10 s de demora. Aquella diferencia venía del ruido de las motos: con la simulación corregida los colapsos pasaron de 28, 43 y 38 de 273 semillas (21 escenarios) a 2, 1 y 1 de 286 (22 escenarios; denominador corregido el 2026-11-29).
 
-## 3. Hallazgo importante: las etiquetas casi no dependen de la demanda
+## 3. Hallazgo: un plan fijo casi siempre basta; adaptarse importa en P3 y P4 (corregido el 2026-11-29)
+
+> **Corrección.** La primera versión de esta sección afirmaba tres cosas que la verificación del 2026-11-29 (acta `2026-11-29-dev25-m1-verificacion`) mostró falsas:
+> - que las etiquetas casi no dependen de la demanda: sí dependen, según el patrón;
+> - que el menú de planes es muy parecido: tiene ciclos de 121 a 235 s;
+> - que la demanda varía poco de forma: los 4 patrones reparten el tráfico de manera distinta y cambian el mejor plan.
+>
+> El texto original se conserva abajo solo como registro; las cifras de los dos primeros puntos siguen siendo correctas.
 
 - **La mediana propone el mismo plan en los 22 escenarios** (t1 100, t3 34, t5 25 y t7 10 s) y aun así empata con XGBoost en demora.
 - **En los 112 escenarios etiquetados solo hay 6 planes ganadores distintos.** El plan 100/34/25/10 (`cand-404b0e2e08877fad`) gana en 69 (62 %). Por nivel de demanda gana en 22 de 40 con 35 % a 55 %, en 22 de 32 con 60 % a 75 % y en 25 de 40 con 80 % a 100 %.
@@ -49,5 +56,5 @@ La base de datos no se tocó. `model active` sigue diciendo «No hay modelo acti
 
 ## 5. Pendientes
 
-- **Decidir qué hacer con el hallazgo de la sección 3**: por ejemplo, ampliar el menú de planes o aumentar la variedad de la demanda antes de la prueba final.
+- **Decidir qué hacer con el hallazgo de la sección 3.** Las opciones están verificadas en el acta 2026-11-29-dev25-m1-verificacion; las de ampliar el menú o la variedad de la demanda quedan descartadas por ahora.
 - DEV26 (prueba), DEV29, push y correcciones de TB2 que citan resultados provisionales de DEV24 y DEV25.
