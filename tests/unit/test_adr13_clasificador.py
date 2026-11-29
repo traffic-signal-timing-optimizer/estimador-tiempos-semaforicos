@@ -23,11 +23,23 @@ from typing import Any
 
 import pytest
 
-from learning_tools import EAST, EVEN, NORTH, NOW, PROTOCOL, SEEDS, label_of, plan_dataset, simulate
+from learning_tools import (
+    EAST,
+    EVEN,
+    NORTH,
+    NOW,
+    PROTOCOL,
+    SEEDS,
+    demand_of,
+    label_of,
+    plan_dataset,
+    simulate,
+)
 from scenario_tools import the_case
 from semaforo.aprendizaje.boosting import XGBoostConfig, publish_xgboost, train_xgboost
 from semaforo.aprendizaje.bundle import build_bundle, publish_bundle, read_bundle
 from semaforo.aprendizaje.dataset import Dataset, publish_dataset
+from semaforo.aprendizaje.features import demand_inputs
 from semaforo.aprendizaje.model_selection import (
     CandidateInfo,
     ModelSelection,
@@ -54,6 +66,7 @@ from semaforo.aprendizaje.trainings import read_any_training, training_predictor
 from semaforo.bd.carga.aprendizaje import bundle_unit, selection_unit, training_unit
 from semaforo.bd.carga.modelo import CargaError
 from semaforo.cli.main import main
+from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.errors import ErrorCode
 from semaforo.dominio.feasibility import prepare
 from semaforo.referencias.selection import DEV16_DEVELOPMENT_POLICY
@@ -655,3 +668,51 @@ def test_a_candidate_must_point_to_its_own_algorithm(
     assert code != 0
     assert answer["code"] == "MODEL_INCOMPATIBLE"
     assert "apunta a un entrenamiento de median" in answer["message"]
+
+
+def test_plan_estimate_uses_the_newest_classifier_bundle_by_name(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """``plan estimate --model xgboost_plan`` (D3 de DEV18): el paquete más reciente compatible."""
+    workspace = tmp_path / "datos"
+    case_dir = workspace / "casos" / "demo"
+    case_dir.mkdir(parents=True)
+    shutil.copy(FIXTURES / "case.json", case_dir / "case.json")
+    case = the_case()
+    slots = [slot.id for slot in case.slots if slot.kind == "variable"]
+    order = AdjustOrder(
+        case_id=case.case_id, case_version=case.case_version, cut_order=slots, evidence=["prueba"]
+    )
+    (case_dir / "orden_de_ajuste.json").write_text(order.model_dump_json(), encoding="utf-8")
+    data = plan_dataset()
+    chooser = train_plan_choice(data, ENV, grid=SMALL, clock=lambda: NOW)
+    training = publish_plan_choice(tmp_path / "e", chooser, clock=lambda: NOW).folder
+    bundle = publish_bundle(workspace, build_bundle(case, data, training, order), ENV)
+    request = json.loads((FIXTURES / "request.json").read_text(encoding="utf-8"))
+    request["demand"] = [row.model_dump(mode="json") for row in demand_of(700.0, 250.0)]
+    path = tmp_path / "solicitud.json"
+    path.write_text(json.dumps(request), encoding="utf-8")
+    code, answer = run(
+        capsys,
+        "plan",
+        "estimate",
+        "--request",
+        str(path),
+        "--case",
+        str(case_dir / "case.json"),
+        "--model",
+        "xgboost_plan",
+        "--workspace",
+        str(workspace),
+    )
+    assert code == 0, answer
+    assert answer["model_id"] == bundle.manifest.bundle_id
+    assert answer["model_id"].startswith("bundle-xgboost-plan-")
+    assert answer["status"] == "accepted"
+    chosen = chooser.predictor().predict(demand_inputs(case, demand_of(700.0, 250.0)))
+    assert chosen in [EAST, EVEN, NORTH]
+    durations = answer["plan"]["slot_durations_s"]
+    assert [durations[slot] for slot in data.output_order] == chosen
+    assert answer["original_variable_durations_s"] == dict(
+        zip(data.output_order, chosen, strict=True)
+    )
