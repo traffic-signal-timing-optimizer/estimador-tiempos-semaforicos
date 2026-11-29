@@ -2,7 +2,7 @@ Escrito para: el Product Owner (revisión del diseño), el asesor y el jurado (q
 
 # Diccionario de datos de la base «semaforo»
 
-Versión 1.4.0-candidato del 2026-11-26. Motor: PostgreSQL 17.9. Estado: candidato de DEV24/25 (clave de escenario y de familia con la huella del contenido: dos conjuntos pueden repetir un nombre); espera la aprobación de las tres huellas.
+Versión 1.5.0-candidato del 2026-11-29. Motor: PostgreSQL 17.9. Estado: candidato de DEV25-M1 (admite el clasificador de planes de ADR13 en entrenamientos y modelos; sobre 1.4.0-candidato, que agregó la huella del contenido a la clave de escenario y de familia); espera la aprobación de las tres huellas.
 
 **Archivo generado** por `scripts/bd_esquema.py` desde `docs/bd/esquema.toml`. No se edita a mano: se cambia el esquema y se vuelve a generar.
 
@@ -2965,7 +2965,7 @@ erDiagram
 |---|---|---|---|---|---|---|---|---|
 | 1 | `entrenamiento_id` | text | no |  | PK | Identificador. | model_manifest: training_run_id |  |
 | 2 | `conjunto_id` | text | no |  | FK → `aprendizaje.conjuntos` | Conjunto usado. | model_manifest: dataset_id |  |
-| 3 | `algoritmo` | text | no |  |  | median (mediana) o xgboost_per_output (un XGBoost por salida). | model_manifest: algorithm | `algoritmo IN ('median','xgboost_per_output')` |
+| 3 | `algoritmo` | text | no |  |  | median (mediana), xgboost_per_output (un XGBoost por salida) o xgboost_plan_choice (un XGBoost que elige un plan completo, ADR13). | model_manifest: algorithm | `algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice')` |
 | 4 | `configuracion` | jsonb | no |  |  | Hiperparámetros y opciones; objeto vacío para la mediana. | artefacto de entrenamiento (DEV16) |  |
 | 5 | `semilla` | integer | sí |  |  | Semilla fija; vacía si el algoritmo no usa azar. | artefacto de entrenamiento (DEV16) |  |
 | 6 | `particiones_entrenamiento` | jsonb | no |  |  | train o train y validation (reajuste tras la selección). | model_manifest: training_partitions |  |
@@ -3079,7 +3079,7 @@ erDiagram
 | 2 | `estado_manifiesto` | text | no |  |  | draft o frozen, tal como se publicó. | model_manifest: status | `estado_manifiesto IN ('draft','frozen')` |
 | 3 | `caso_id` | text | no |  | FK → `caso.casos` | Caso. | model_manifest: case_id |  |
 | 4 | `caso_version` | text | no |  | FK → `caso.casos` | Versión del caso. | model_manifest: case_version |  |
-| 5 | `algoritmo` | text | no |  |  | median o xgboost_per_output. | model_manifest: algorithm | `algoritmo IN ('median','xgboost_per_output')` |
+| 5 | `algoritmo` | text | no |  |  | median, xgboost_per_output o xgboost_plan_choice (ADR13). | model_manifest: algorithm | `algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice')` |
 | 6 | `orden_entradas` | jsonb | no |  |  | Orden de las variables de entrada. | model_manifest: feature_order |  |
 | 7 | `orden_tramos_variables` | jsonb | no |  |  | Orden de los tramos que predice. | model_manifest: variable_slot_order |  |
 | 8 | `version_reglas` | text | no |  |  | Huella de las reglas de factibilidad. | model_manifest: rules_version |  |

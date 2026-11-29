@@ -1,4 +1,4 @@
--- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.4.0-candidato).
+-- Archivo generado por scripts/bd_esquema.py desde docs/bd/esquema.toml (versión 1.5.0-candidato).
 -- No se edita a mano: se cambia el esquema y se vuelve a generar.
 
 CREATE SCHEMA control;
@@ -1816,7 +1816,7 @@ CREATE TABLE aprendizaje.entrenamientos (
     carga_id text NOT NULL,
     artefacto_id text NOT NULL,
     CONSTRAINT entrenamientos_pk PRIMARY KEY (entrenamiento_id),
-    CONSTRAINT entrenamientos_algoritmo_regla CHECK (algoritmo IN ('median','xgboost_per_output')),
+    CONSTRAINT entrenamientos_algoritmo_regla CHECK (algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice')),
     CONSTRAINT entrenamientos_politica_reajuste_regla CHECK (politica_reajuste IN ('train_only','train_plus_validation_after_selection')),
     CONSTRAINT entrenamientos_estado_regla CHECK (estado IN ('succeeded','failed')),
     CONSTRAINT entrenamientos_duracion_s_regla CHECK (duracion_s IS NULL OR duracion_s >= 0)
@@ -1824,7 +1824,7 @@ CREATE TABLE aprendizaje.entrenamientos (
 COMMENT ON TABLE aprendizaje.entrenamientos IS 'Cada entrenamiento: algoritmo, configuración, semilla, versiones y costo inicial (I7).';
 COMMENT ON COLUMN aprendizaje.entrenamientos.entrenamiento_id IS 'Identificador.';
 COMMENT ON COLUMN aprendizaje.entrenamientos.conjunto_id IS 'Conjunto usado.';
-COMMENT ON COLUMN aprendizaje.entrenamientos.algoritmo IS 'median (mediana) o xgboost_per_output (un XGBoost por salida).';
+COMMENT ON COLUMN aprendizaje.entrenamientos.algoritmo IS 'median (mediana), xgboost_per_output (un XGBoost por salida) o xgboost_plan_choice (un XGBoost que elige un plan completo, ADR13).';
 COMMENT ON COLUMN aprendizaje.entrenamientos.configuracion IS 'Hiperparámetros y opciones; objeto vacío para la mediana.';
 COMMENT ON COLUMN aprendizaje.entrenamientos.semilla IS 'Semilla fija; vacía si el algoritmo no usa azar.';
 COMMENT ON COLUMN aprendizaje.entrenamientos.particiones_entrenamiento IS 'train o train y validation (reajuste tras la selección).';
@@ -1943,14 +1943,14 @@ CREATE TABLE aprendizaje.modelos (
     artefacto_id text NOT NULL,
     CONSTRAINT modelos_pk PRIMARY KEY (modelo_id),
     CONSTRAINT modelos_estado_manifiesto_regla CHECK (estado_manifiesto IN ('draft','frozen')),
-    CONSTRAINT modelos_algoritmo_regla CHECK (algoritmo IN ('median','xgboost_per_output'))
+    CONSTRAINT modelos_algoritmo_regla CHECK (algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice'))
 );
 COMMENT ON TABLE aprendizaje.modelos IS 'Paquete del modelo entrenado. Su congelamiento es un hito; el paquete no cambia.';
 COMMENT ON COLUMN aprendizaje.modelos.modelo_id IS 'Identificador.';
 COMMENT ON COLUMN aprendizaje.modelos.estado_manifiesto IS 'draft o frozen, tal como se publicó.';
 COMMENT ON COLUMN aprendizaje.modelos.caso_id IS 'Caso.';
 COMMENT ON COLUMN aprendizaje.modelos.caso_version IS 'Versión del caso.';
-COMMENT ON COLUMN aprendizaje.modelos.algoritmo IS 'median o xgboost_per_output.';
+COMMENT ON COLUMN aprendizaje.modelos.algoritmo IS 'median, xgboost_per_output o xgboost_plan_choice (ADR13).';
 COMMENT ON COLUMN aprendizaje.modelos.orden_entradas IS 'Orden de las variables de entrada.';
 COMMENT ON COLUMN aprendizaje.modelos.orden_tramos_variables IS 'Orden de los tramos que predice.';
 COMMENT ON COLUMN aprendizaje.modelos.version_reglas IS 'Huella de las reglas de factibilidad.';

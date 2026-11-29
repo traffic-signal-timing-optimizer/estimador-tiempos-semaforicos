@@ -18,16 +18,16 @@
 Cada archivo que da filas se lee una vez, se comprueba con la huella de su manifiesto y las filas
 salen de esos mismos bytes. Antes se lee la carpeta entera con su lector oficial.
 
-**El clasificador de planes (ADR13) todavía no entra.** El esquema de la base solo admite la mediana
-y XGBoost de regresión. Su entrenamiento, su paquete y una selección en la que compite se rechazan
-con ese motivo (la unidad queda excluida y la carga sigue); se cargarán cuando cambie el esquema.
+**El clasificador de planes (ADR13)** entra desde el esquema 1.5.0-candidato, con el nombre
+``xgboost_plan_choice`` (el mismo del contrato del paquete). Un algoritmo que el esquema no admite
+se rechaza con su motivo (la unidad queda excluida y la carga sigue).
 """
 
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from semaforo.aprendizaje.boosting import CROSS_VALIDATION_FILE, read_xgboost
+from semaforo.aprendizaje.boosting import CROSS_VALIDATION_FILE
 from semaforo.aprendizaje.bundle import (
     DOMAIN_FILE,
     MODEL_MANIFEST_FILE,
@@ -47,10 +47,11 @@ from semaforo.aprendizaje.train import (
     MODEL_FILE,
     TRAINING_FILE,
     TRAININGS,
+    StoredTraining,
     TrainingManifest,
     TrainingRecord,
-    read_training,
 )
+from semaforo.aprendizaje.trainings import StoredAnyTraining, read_any_training
 from semaforo.bd.carga import identidad
 from semaforo.bd.carga.corridas import entorno_row
 from semaforo.bd.carga.fuentes import children
@@ -70,8 +71,12 @@ from semaforo.dominio.errors import DomainError, ErrorCode
 __all__ = ["ALGORITHMS", "bundle_unit", "dataset_unit", "selection_unit", "training_unit"]
 
 MANIFEST = "manifiesto.json"
-# Los nombres de algoritmo de la base (esquema de DEV31).
-ALGORITHMS = {"median": "median", "xgboost": "xgboost_per_output"}
+# Los nombres de algoritmo de la base (esquema de DEV31; el clasificador desde 1.5.0, ADR13).
+ALGORITHMS = {
+    "median": "median",
+    "xgboost": "xgboost_per_output",
+    "xgboost_plan": "xgboost_plan_choice",
+}
 CALCULATION = "dev16-f4"
 
 
@@ -80,8 +85,7 @@ def _admitted(algorithm: str, folder: str) -> None:
     if algorithm not in ALGORITHMS and algorithm not in ALGORITHMS.values():
         raise CargaError(
             ErrorCode.INPUT_SCHEMA,
-            f"el esquema de la base todavía no admite el algoritmo «{algorithm}» (ADR13): se "
-            "cargará cuando cambie el esquema",
+            f"el esquema de la base no admite el algoritmo «{algorithm}»",
             folder,
         )
 
@@ -179,18 +183,12 @@ def _training_manifest(workspace: Path, folder: str) -> tuple[FileRecord, Traini
 
 
 def training_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
-    """La unidad de un entrenamiento publicado (mediana o XGBoost)."""
+    """La unidad de un entrenamiento publicado (mediana, XGBoost o el clasificador de planes)."""
     manifest_record, manifest = _training_manifest(workspace, folder)
     _admitted(manifest.algorithm, folder)
-    if manifest.algorithm == "median":
-        stored = read_training(workspace / folder)
-        model, split_id = stored.model, stored.model.split_id
-        case_id, version = model.case_id, model.case_version
-    else:
-        boosted = read_xgboost(workspace / folder)
-        model, split_id = boosted.model, boosted.model.split_id
-        case_id, version = model.case_id, model.case_version
-    _case(cases, case_id, version, folder)
+    model = _read_training(workspace, folder, manifest.algorithm).model
+    split_id = model.split_id
+    _case(cases, model.case_id, model.case_version, folder)
     unit = Unit(key=f"entrenamiento:{folder}", kind="training")
     unit.add_file(manifest_record)
     record_file, data = read_file(
@@ -298,28 +296,27 @@ def _training_folders(workspace: Path, case_id: str) -> dict[str, str]:
     return found
 
 
+def _read_training(workspace: Path, folder: str, algorithm: str) -> StoredAnyTraining:
+    """El entrenamiento de ``folder`` con el lector de su algoritmo; debe ser el del manifiesto."""
+    stored = read_any_training(workspace / folder)
+    if stored.record.algorithm != algorithm:
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA, "el entrenamiento no es del algoritmo de su manifiesto", folder
+        )
+    return stored
+
+
 def _model_row(workspace: Path, folder: str, selection: ModelSelection) -> tuple[Row, str, str]:
     """La fila de ``aprendizaje.modelos`` de un entrenamiento, su modelo y su algoritmo."""
     _, manifest = _training_manifest(workspace, folder)
     _admitted(manifest.algorithm, folder)
-    if manifest.algorithm == "median":
-        stored = read_training(workspace / folder)
-        model_id, inputs, outputs = (
-            stored.model.model_id,
-            stored.model.input_order,
-            stored.model.output_order,
-        )
-        record, libraries = stored.record, {}
-        split_id, dataset_id = stored.model.split_id, stored.model.dataset_id
-    else:
-        boosted = read_xgboost(workspace / folder)
-        model_id, inputs, outputs = (
-            boosted.model.model_id,
-            boosted.model.input_order,
-            boosted.model.output_order,
-        )
-        record, libraries = boosted.record, {"xgboost": boosted.model.library_version}
-        split_id, dataset_id = boosted.model.split_id, boosted.model.dataset_id
+    stored = _read_training(workspace, folder, manifest.algorithm)
+    model, record = stored.model, stored.record
+    model_id, inputs, outputs = model.model_id, model.input_order, model.output_order
+    split_id, dataset_id = model.split_id, model.dataset_id
+    libraries = (
+        {} if isinstance(stored, StoredTraining) else {"xgboost": stored.model.library_version}
+    )
     if dataset_id != selection.dataset_id or split_id != selection.split_id:
         raise CargaError(
             ErrorCode.INPUT_SCHEMA, "el modelo no es del conjunto de la selección", folder

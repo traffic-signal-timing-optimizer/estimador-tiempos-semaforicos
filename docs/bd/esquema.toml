@@ -13,10 +13,10 @@
 # - «origen» dice de qué archivo y campo sale el dato, o qué proceso lo calcula;
 # - cada tabla recibe además las columnas comunes (sección [comunes]); el generador las agrega.
 
-version = "1.4.0-candidato"
-fecha = "2026-11-26"
+version = "1.5.0-candidato"
+fecha = "2026-11-29"
 motor = "PostgreSQL 17.9"
-estado = "candidato de DEV24/25 (clave de escenario y de familia con la huella del contenido: dos conjuntos pueden repetir un nombre); espera la aprobación de las tres huellas"
+estado = "candidato de DEV25-M1 (admite el clasificador de planes de ADR13 en entrenamientos y modelos; sobre 1.4.0-candidato, que agregó la huella del contenido a la clave de escenario y de familia); espera la aprobación de las tres huellas"
 
 [[esquemas]]
 nombre = "control"
@@ -1721,7 +1721,7 @@ clave_primaria = ["entrenamiento_id"]
 columnas = [
   { nombre = "entrenamiento_id", tipo = "text", descripcion = "Identificador.", origen = "model_manifest: training_run_id" },
   { nombre = "conjunto_id", tipo = "text", descripcion = "Conjunto usado.", origen = "model_manifest: dataset_id" },
-  { nombre = "algoritmo", tipo = "text", descripcion = "median (mediana) o xgboost_per_output (un XGBoost por salida).", origen = "model_manifest: algorithm", regla = "algoritmo IN ('median','xgboost_per_output')" },
+  { nombre = "algoritmo", tipo = "text", descripcion = "median (mediana), xgboost_per_output (un XGBoost por salida) o xgboost_plan_choice (un XGBoost que elige un plan completo, ADR13).", origen = "model_manifest: algorithm", regla = "algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice')" },
   { nombre = "configuracion", tipo = "jsonb", descripcion = "Hiperparámetros y opciones; objeto vacío para la mediana.", origen = "artefacto de entrenamiento (DEV16)" },
   { nombre = "semilla", tipo = "integer", nulo = true, descripcion = "Semilla fija; vacía si el algoritmo no usa azar.", origen = "artefacto de entrenamiento (DEV16)" },
   { nombre = "particiones_entrenamiento", tipo = "jsonb", descripcion = "train o train y validation (reajuste tras la selección).", origen = "model_manifest: training_partitions" },
@@ -1833,7 +1833,7 @@ columnas = [
   { nombre = "estado_manifiesto", tipo = "text", descripcion = "draft o frozen, tal como se publicó.", origen = "model_manifest: status", regla = "estado_manifiesto IN ('draft','frozen')" },
   { nombre = "caso_id", tipo = "text", descripcion = "Caso.", origen = "model_manifest: case_id" },
   { nombre = "caso_version", tipo = "text", descripcion = "Versión del caso.", origen = "model_manifest: case_version" },
-  { nombre = "algoritmo", tipo = "text", descripcion = "median o xgboost_per_output.", origen = "model_manifest: algorithm", regla = "algoritmo IN ('median','xgboost_per_output')" },
+  { nombre = "algoritmo", tipo = "text", descripcion = "median, xgboost_per_output o xgboost_plan_choice (ADR13).", origen = "model_manifest: algorithm", regla = "algoritmo IN ('median','xgboost_per_output','xgboost_plan_choice')" },
   { nombre = "orden_entradas", tipo = "jsonb", descripcion = "Orden de las variables de entrada.", origen = "model_manifest: feature_order" },
   { nombre = "orden_tramos_variables", tipo = "jsonb", descripcion = "Orden de los tramos que predice.", origen = "model_manifest: variable_slot_order" },
   { nombre = "version_reglas", tipo = "text", descripcion = "Huella de las reglas de factibilidad.", origen = "model_manifest: rules_version" },

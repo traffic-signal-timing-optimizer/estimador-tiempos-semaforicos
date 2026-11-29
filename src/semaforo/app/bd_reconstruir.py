@@ -37,6 +37,7 @@ Nunca toca bases que no sean del proyecto: los nombres tienen que ser ``semaforo
 """
 
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -144,6 +145,31 @@ def _connections(admin: Connection, names: list[str]) -> int:
         (names,),
     ).fetchone()
     return 0 if row is None else int(row[0])
+
+
+# DEV29 F1 (b): en Windows, PostgreSQL tarda un momento en terminar una conexión ya cerrada por el
+# propio programa (acta 2026-11-27-dev29-f0-plan, sección 3). Se espera hasta 10 s a que se vaya;
+# si sigue abierta, el cambio se detiene igual que antes. No deja pasar conexiones reales.
+SETTLE_S = 10.0
+SETTLE_STEP_S = 0.25
+
+
+def settled_connections(  # noqa: PLR0913  (opciones de solo palabra clave, para las pruebas)
+    admin: Connection,
+    names: list[str],
+    *,
+    timeout_s: float = SETTLE_S,
+    step_s: float = SETTLE_STEP_S,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> int:
+    """Las conexiones abiertas a ``names`` tras esperar hasta ``timeout_s`` a que terminen."""
+    deadline = clock() + timeout_s
+    count = _connections(admin, names)
+    while count and clock() < deadline:
+        sleep(step_s)
+        count = _connections(admin, names)
+    return count
 
 
 class _Process:
@@ -355,7 +381,7 @@ def switch_database(  # noqa: PLR0913  (opciones de solo palabra clave)
     process.ok("P7", "aprobación", f"esquema, contenido y reglas: {approved.content_sha256}")
     after = measured
     with connect(ADMIN, database="postgres", autocommit=True) as admin:
-        if _connections(admin, [current, name]):
+        if settled_connections(admin, [current, name]):
             return _switch_stopped(
                 process, current, name, "P8", "cambio de nombre", "hay conexiones abiertas"
             )

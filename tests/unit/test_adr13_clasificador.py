@@ -9,7 +9,8 @@ Con datos sintéticos sobre el caso de ejemplo, sin SUMO:
 - A7: propone solo planes de entrenamiento, con la misma interfaz que los otros candidatos;
 - A8: la selección con tres candidatos (y la de dos, igual que siempre);
 - A10: el paquete usa el contrato 1.1.0 y propone lo mismo que su entrenamiento;
-- A11: la carga a la base lo rechaza con su motivo.
+- A11: la carga a la base lo admite desde el esquema 1.5.0-candidato, con el nombre
+  ``xgboost_plan_choice``; un algoritmo desconocido se sigue rechazando con su motivo.
 
 Las etiquetas son sintéticas: tres planes según qué calle carga más.
 """
@@ -63,8 +64,10 @@ from semaforo.aprendizaje.plan_choice import (
 )
 from semaforo.aprendizaje.train import OutputError, publish_training, train_median
 from semaforo.aprendizaje.trainings import read_any_training, training_predictor
+from semaforo.bd import diseno
+from semaforo.bd.carga import aprendizaje as carga
 from semaforo.bd.carga.aprendizaje import bundle_unit, selection_unit, training_unit
-from semaforo.bd.carga.modelo import CargaError
+from semaforo.bd.carga.modelo import CargaError, Unit
 from semaforo.cli.main import main
 from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.errors import ErrorCode
@@ -426,6 +429,7 @@ def trainings(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Dataset, 
     median = train_median(data, ENV, clock=lambda: NOW)
     boosted = train_xgboost(data, ENV, grid=BOOST_GRID, clock=lambda: NOW)
     chooser = train_plan_choice(data, ENV, grid=SMALL, clock=lambda: NOW)
+    publish_dataset(workspace, data, clock=lambda: NOW)  # la carga de la selección lo busca
     return (
         workspace,
         data,
@@ -484,25 +488,60 @@ def test_an_altered_classifier_bundle_is_refused(
     assert error.value.code == ErrorCode.HASH_MISMATCH
 
 
-# --- A11: la base todavía no lo admite -----------------------------------------------------------
+# --- A11: la base lo admite desde el esquema 1.5.0-candidato --------------------------------------
 
 
-def test_the_database_load_refuses_the_classifier_with_its_reason(
+DESIGN = diseno.load(Path(__file__).resolve().parents[2] / "docs" / "bd" / "esquema.toml")
+
+
+def check_columns(unit: Unit) -> None:
+    """Solo columnas del diseño, todas las obligatorias y el algoritmo dentro de su regla."""
+    for table_name, rows in unit.rows.items():
+        table = DESIGN.table(table_name)
+        assert table is not None, table_name
+        names = {column.nombre for column in table.columnas}
+        required = {c.nombre for c in table.columnas if not c.nulo} - {"carga_id"}
+        for row in rows:
+            assert set(row) <= names, (table_name, set(row) - names)
+            assert not {name for name in required if row.get(name) is None}, table_name
+            if "algoritmo" in row:
+                rule = next(c.regla for c in table.columnas if c.nombre == "algoritmo")
+                assert f"'{row['algoritmo']}'" in str(rule), (table_name, row["algoritmo"])
+
+
+def test_the_database_load_admits_the_classifier(
     trainings: tuple[Path, Dataset, dict[str, Path]],
 ) -> None:
     workspace, data, folders = trainings
     cases = {(the_case().case_id, the_case().case_version): the_case()}
     relative = folders["xgboost_plan"].relative_to(workspace).as_posix()
-    with pytest.raises(CargaError, match="ADR13"):
-        training_unit(workspace, relative, cases)
+    unit = training_unit(workspace, relative, cases)
+    check_columns(unit)
+    (training,) = unit.rows["aprendizaje.entrenamientos"]
+    assert training["algoritmo"] == "xgboost_plan_choice"
+    assert len(unit.files) == 5  # manifiesto, registro, modelo, validación cruzada y clasificador
     bundle = publish_bundle(workspace, build_bundle(the_case(), data, folders["xgboost_plan"]), ENV)
-    with pytest.raises(CargaError, match="ADR13"):
-        bundle_unit(workspace, bundle.folder.relative_to(workspace).as_posix(), cases)
-    median = folders["median"].relative_to(workspace).as_posix()
-    assert training_unit(workspace, median, cases).kind == "training"
+    unit = bundle_unit(workspace, bundle.folder.relative_to(workspace).as_posix(), cases)
+    check_columns(unit)
+    (row,) = unit.rows["aprendizaje.modelos"]
+    assert row["algoritmo"] == "xgboost_plan_choice"
+    assert str(row["modelo_id"]).startswith("bundle-xgboost-plan-")
 
 
-def test_a_selection_where_the_classifier_competes_is_not_loaded(
+def test_an_algorithm_outside_the_schema_is_still_refused(
+    trainings: tuple[Path, Dataset, dict[str, Path]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el esquema no admitiera el clasificador, la unidad se rechaza con su motivo."""
+    workspace, _, folders = trainings
+    cases = {(the_case().case_id, the_case().case_version): the_case()}
+    known = {k: v for k, v in carga.ALGORITHMS.items() if k != "xgboost_plan"}
+    monkeypatch.setattr(carga, "ALGORITHMS", known)
+    relative = folders["xgboost_plan"].relative_to(workspace).as_posix()
+    with pytest.raises(CargaError, match="no admite el algoritmo «xgboost_plan»"):
+        training_unit(workspace, relative, cases)
+
+
+def test_a_selection_where_the_classifier_competes_is_loaded(
     trainings: tuple[Path, Dataset, dict[str, Path]],
 ) -> None:
     workspace, data, folders = trainings
@@ -529,8 +568,22 @@ def test_a_selection_where_the_classifier_competes_is_not_loaded(
     )
     folder = publish_selection(workspace, selection, clock=lambda: NOW).folder
     cases = {(the_case().case_id, the_case().case_version): the_case()}
-    with pytest.raises(CargaError, match="ADR13"):
-        selection_unit(workspace, folder.relative_to(workspace).as_posix(), cases)
+    unit = selection_unit(workspace, folder.relative_to(workspace).as_posix(), cases)
+    check_columns(unit)
+    models = unit.rows["aprendizaje.modelos"]
+    assert {row["algoritmo"] for row in models} == {
+        "median",
+        "xgboost_per_output",
+        "xgboost_plan_choice",
+    }
+    validation = sum(1 for p in selection.proposals if p.candidate == "xgboost_plan")
+    errors = unit.rows["aprendizaje.errores_por_escenario"]
+    outputs = len(data.output_order) + 1  # los tramos y el ciclo
+    assert len(errors) == 3 * validation * outputs
+    coverage = [
+        row for row in unit.rows["aprendizaje.metricas_modelo"] if row["metrica"] == "coverage"
+    ]
+    assert len(coverage) == 3
 
 
 # --- la CLI --------------------------------------------------------------------------------------
