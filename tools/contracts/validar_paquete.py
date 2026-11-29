@@ -17,11 +17,13 @@ def reject(name,data):
 def read(name):return json.loads((FIXTURES/name).read_text())
 def rows(path):
     with Path(path).open(encoding='utf-8-sig',newline='') as f:return list(csv.DictReader(f))
+# Versión de cada contrato en el título de su esquema; model_manifest pasó a 1.1 con ADR13 (2026-11-29).
+VERSIONS={'model_manifest':'1.1'}
 for name in MODELS:
     data=read(name+'.json')
     check('Contrato '+name,lambda n=name,d=data:parse(n,d))
     schema=json.loads((SCHEMAS/(name+'.schema.json')).read_text())
-    generated=MODELS[name].model_json_schema();generated['$schema']='https://json-schema.org/draft/2020-12/schema';generated['title']='Contrato '+name+' v1.0'
+    generated=MODELS[name].model_json_schema();generated['$schema']='https://json-schema.org/draft/2020-12/schema';generated['title']='Contrato '+name+' v'+VERSIONS.get(name,'1.0')
     check('Esquema sincronizado '+name,lambda s=schema,g=generated: (_ for _ in ()).throw(AssertionError('Schema drift')) if s!=g else None)
 case=Case.model_validate(read('case.json'));req=Request.model_validate_json(json.dumps(read('request.json')));plan=Plan.model_validate(read('response.json')['plan'])
 check('Solicitud compatible con caso',lambda:validate_request_against_case(req,case))
@@ -48,6 +50,7 @@ x=read('response.json');x['status']='rejected';neg.append(('response',x,'rechazo
 x=read('response.json');x['plan']=None;neg.append(('response',x,'aceptado sin plan'))
 x=read('run_manifest.json');x['status']='succeeded';neg.append(('run_manifest',x,'éxito sin evidencia'))
 x=read('model_manifest.json');x['status']='frozen';neg.append(('model_manifest',x,'modelo congelado vacío'))
+x=read('model_manifest.json');x['algorithm']='xgboost_plan_choice';x['schema_version']='1.0.0';neg.append(('model_manifest',x,'clasificador de planes con contrato 1.0.0'))
 for name,data,label in neg:check('Rechazo '+label,lambda n=name,d=data:reject(n,d))
 # Las reglas cruzadas del caso y el motor SUMO requieren pruebas propias del producto.
 def normalization():

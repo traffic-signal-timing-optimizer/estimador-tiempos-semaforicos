@@ -26,7 +26,8 @@ EXTRA_FIXTURES = [
     "aforos.csv",
     "expected_normalization.json",
 ]
-NEGATIVE_FIXTURES = 19
+# 20 desde ADR13 (2026-11-29): el clasificador de planes con el contrato 1.0.0 se rechaza.
+NEGATIVE_FIXTURES = 20
 
 
 def test_fixture_files_exist() -> None:

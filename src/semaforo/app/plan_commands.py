@@ -9,7 +9,8 @@ la consulta en ``<datos>/derivados/consultas/<caso>/<AAAAMMDDTHHMMSSZ>_<huella8>
 - ``manifiesto.json``: qué paquete, qué reglas, qué plan vigente, qué equipo y las huellas.
 
 **El paquete** (D3): ``--model`` es la carpeta de un paquete o el nombre de un algoritmo
-(``median`` o ``xgboost``). Con un nombre se usa el paquete **más reciente** de ese algoritmo que
+(``median``, ``xgboost`` o ``xgboost_plan``, el clasificador de planes de ADR13). Con un nombre se
+usa el paquete **más reciente** de ese algoritmo que
 se abre con el caso vigente y su orden de ajuste; los que son de otras reglas se saltan (los de
 DEV17 F4, hallazgo I3). Por defecto, la mediana. Un paquete alterado no se salta: detiene todo.
 
@@ -72,7 +73,11 @@ __all__ = [
     "read_query",
 ]
 
-ALGORITHMS = {"median": "median", "xgboost": "xgboost_per_output"}
+ALGORITHMS = {
+    "median": "median",
+    "xgboost": "xgboost_per_output",
+    "xgboost_plan": "xgboost_plan_choice",
+}
 ACTIVE_MODEL = "active"
 
 

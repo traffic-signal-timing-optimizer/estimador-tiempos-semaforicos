@@ -17,6 +17,10 @@
 
 Cada archivo que da filas se lee una vez, se comprueba con la huella de su manifiesto y las filas
 salen de esos mismos bytes. Antes se lee la carpeta entera con su lector oficial.
+
+**El clasificador de planes (ADR13) todavía no entra.** El esquema de la base solo admite la mediana
+y XGBoost de regresión. Su entrenamiento, su paquete y una selección en la que compite se rechazan
+con ese motivo (la unidad queda excluida y la carga sigue); se cargarán cuando cambie el esquema.
 """
 
 import math
@@ -34,7 +38,6 @@ from semaforo.aprendizaje.bundle import (
 from semaforo.aprendizaje.dataset import DATASET_FILE, DATASETS, Dataset, read_dataset
 from semaforo.aprendizaje.model_selection import (
     ALL,
-    COMPETITORS,
     SELECTION_FILE,
     ModelSelection,
     Proposal,
@@ -70,6 +73,17 @@ MANIFEST = "manifiesto.json"
 # Los nombres de algoritmo de la base (esquema de DEV31).
 ALGORITHMS = {"median": "median", "xgboost": "xgboost_per_output"}
 CALCULATION = "dev16-f4"
+
+
+def _admitted(algorithm: str, folder: str) -> None:
+    """Exige un algoritmo que el esquema de la base admite (ver el módulo; ADR13)."""
+    if algorithm not in ALGORITHMS and algorithm not in ALGORITHMS.values():
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA,
+            f"el esquema de la base todavía no admite el algoritmo «{algorithm}» (ADR13): se "
+            "cargará cuando cambie el esquema",
+            folder,
+        )
 
 
 def _case(cases: Mapping[tuple[str, str], Case], case_id: str, version: str, folder: str) -> None:
@@ -167,6 +181,7 @@ def _training_manifest(workspace: Path, folder: str) -> tuple[FileRecord, Traini
 def training_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str], Case]) -> Unit:
     """La unidad de un entrenamiento publicado (mediana o XGBoost)."""
     manifest_record, manifest = _training_manifest(workspace, folder)
+    _admitted(manifest.algorithm, folder)
     if manifest.algorithm == "median":
         stored = read_training(workspace / folder)
         model, split_id = stored.model, stored.model.split_id
@@ -286,6 +301,7 @@ def _training_folders(workspace: Path, case_id: str) -> dict[str, str]:
 def _model_row(workspace: Path, folder: str, selection: ModelSelection) -> tuple[Row, str, str]:
     """La fila de ``aprendizaje.modelos`` de un entrenamiento, su modelo y su algoritmo."""
     _, manifest = _training_manifest(workspace, folder)
+    _admitted(manifest.algorithm, folder)
     if manifest.algorithm == "median":
         stored = read_training(workspace / folder)
         model_id, inputs, outputs = (
@@ -449,6 +465,9 @@ def selection_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str],
         raise CargaError(
             ErrorCode.INPUT_SCHEMA, "la selección no eligió ningún modelo: no se carga", folder
         )
+    competing = [c.name for c in selection.candidates if c.competes]
+    for name in competing:
+        _admitted(name, folder)
     unit = Unit(key=f"seleccion:{folder}", kind="selection")
     unit.add_file(manifest)
     unit.add_file(record)
@@ -460,7 +479,7 @@ def selection_unit(workspace: Path, folder: str, cases: Mapping[tuple[str, str],
     )
     outputs, fixed_s = _dataset_shape(workspace, selection)
     known = identidad.current(workspace)
-    for name in COMPETITORS:
+    for name in competing:
         summary = next(c for c in selection.candidates if c.name == name)
         training_id = summary.training_id
         if training_id is None or training_id not in folders:
@@ -565,6 +584,7 @@ def bundle_unit(
         manifest=manifest.artifact_id,
     )
     contract = ModelManifest.model_validate_json(contract_data)
+    _admitted(contract.algorithm, folder)
     _case(cases, contract.case_id, contract.case_version, folder)
     key = (contract.case_id, contract.case_version)
     order = None if orders is None else orders.get(key)

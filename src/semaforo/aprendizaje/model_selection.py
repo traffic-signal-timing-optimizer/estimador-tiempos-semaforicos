@@ -1,6 +1,8 @@
-"""Elegir entre la mediana y XGBoost con la validación (DEV16 F4; D17 a D22 de F0; ADR05; QA19).
+"""Elegir el estimador con la validación (DEV16 F4; D17 a D22 de F0; ADR05, ADR13; QA19).
 
-Tres pasos, los dos de los extremos puros (no leen archivos ni lanzan procesos):
+Compiten la mediana y XGBoost de regresión (ADR05) y, si se agrega, el clasificador que elige un
+plan completo (``xgboost_plan``, ADR13). Tres pasos, los dos de los extremos puros (no leen
+archivos ni lanzan procesos):
 
 1. ``propose``: cada candidato propone los verdes de cada escenario de **validación** con
    referencia, y la corrección de DEV13 (ADR06) los vuelve un plan aplicable. El plan actual pasa
@@ -10,15 +12,19 @@ Tres pasos, los dos de los extremos puros (no leen archivos ni lanzan procesos):
 
    1. **factibilidad**: el 100 % de sus planes de validación son válidos tras la corrección;
    2. **cobertura**: responde al 100 % de los escenarios de validación con referencia;
-   3. **desempeño simulado**: demora media por vehículo, pareada (mismo escenario y misma semilla),
-      con la cota inferior de una cohorte incompleta (regla C). Gana con **más de** 2 s;
+   3. **desempeño simulado**: demora media por vehículo, pareada (mismo escenario y misma semilla,
+      en los pares que tienen todos los que siguen), con la cota inferior de una cohorte
+      incompleta (regla C). Siguen los que quedan a 2 s o menos del mejor: con dos candidatos,
+      gana el que tenga **más de** 2 s de ventaja;
    4. **precisión** (si hubo empate en 3): error absoluto medio de los verdes finales frente a la
-      etiqueta. Gana con **más de** 1 s;
-   5. **costo** (si sigue el empate): gana la mediana.
+      etiqueta. Igual, con 1 s;
+   5. **costo** (si sigue el empate): gana el primero de este orden: la mediana, XGBoost de
+      regresión y el clasificador de planes (A8 del acta ``2026-11-29-dev25-m1-opcion-a-plan``:
+      el candidato agregado tarde tiene que mostrar su ventaja).
 
-   El intervalo de D20 (remuestreo de familias, 2 000 repeticiones, semilla fija) se informa y **no
-   decide nada**. La distancia a la etiqueta favorece a la etiqueta, que se eligió con las mismas
-   semillas (D19).
+   Con la mediana y XGBoost solos, el resultado y sus textos son los de siempre. El intervalo de
+   D20 (remuestreo de familias, 2 000 repeticiones, semilla fija) se informa y **no decide nada**.
+   La distancia a la etiqueta favorece a la etiqueta, que se eligió con las mismas semillas (D19).
 
 La prueba no entra: el conjunto no la trae (``dataset.py``) y aquí solo se leen sus filas de
 validación. Ganar no es requisito (HU09): si gana la mediana, se informa así.
@@ -47,6 +53,7 @@ from semaforo.trazabilidad.verify import read_verified
 
 __all__ = [
     "ALL",
+    "CANDIDATES",
     "COMPETITORS",
     "CONTEXT",
     "CRITERIA",
@@ -62,6 +69,7 @@ __all__ = [
     "SelectionError",
     "SelectionManifest",
     "StoredSelection",
+    "competitors_of",
     "decide",
     "paired_interval",
     "plan_key",
@@ -73,8 +81,13 @@ __all__ = [
 ALL = "all"
 MEDIAN = "median"
 XGBOOST = "xgboost"
+XGBOOST_PLAN = "xgboost_plan"
 CONTEXT = "current_plan"
+# Los dos de siempre (ADR05): compiten en toda selección.
 COMPETITORS: tuple[str, ...] = (MEDIAN, XGBOOST)
+# Todos los que pueden competir, en el orden de costo del criterio 5 (ADR13, A8).
+CANDIDATES: tuple[str, ...] = (MEDIAN, XGBOOST, XGBOOST_PLAN)
+COST_NOTE = "empate en todo lo anterior: gana la mediana por ser más barata"
 CRITERIA = ("feasibility", "coverage", "simulated_delay", "precision", "cost")
 DELAY_MARGIN_S = 2.0
 PRECISION_MARGIN_S = 1.0
@@ -235,6 +248,25 @@ def plan_key(plan: Mapping[str, float]) -> str:
     return f"plan-{sha256_bytes(text.encode('utf-8'))[:ID_HASH_CHARS]}"
 
 
+def competitors_of(names: Iterable[str]) -> list[str]:
+    """Los candidatos que compiten, en el orden de ``CANDIDATES``.
+
+    Compiten siempre la mediana y XGBoost (ADR05); el clasificador de planes, solo si se agregó
+    (ADR13). Cualquier otro conjunto se rechaza (D24).
+
+    Raises:
+        SelectionError: si faltan la mediana o XGBoost, o sobra un nombre desconocido.
+    """
+    given = set(names)
+    if not set(COMPETITORS) <= given or not given <= set(CANDIDATES):
+        raise SelectionError(
+            "los candidatos deben ser la mediana y XGBoost y, si se agrega, el clasificador de "
+            "planes (D24, ADR13)",
+            "predictors",
+        )
+    return [name for name in CANDIDATES if name in given]
+
+
 def _mae(values: Mapping[str, float] | None, label: Mapping[str, float]) -> float | None:
     if values is None:
         return None
@@ -317,10 +349,9 @@ def propose(
 
     Raises:
         SelectionError: si no hay filas de validación o los candidatos no son la mediana y
-            XGBoost.
+            XGBoost (y, si se agrega, el clasificador de planes).
     """
-    if set(predictors) != set(COMPETITORS):
-        raise SelectionError("los candidatos deben ser la mediana y XGBoost (D24)", "predictors")
+    competitors = competitors_of(predictors)
     rows = dataset.rows_of("validation")
     if not rows:
         raise SelectionError("el conjunto no tiene filas de validación con referencia", "rows")
@@ -328,7 +359,7 @@ def propose(
     current = [float(current_plan[slot]) for slot in outputs]
     proposals: list[Proposal] = []
     for row in rows:
-        for name in COMPETITORS:
+        for name in competitors:
             try:
                 proposed: list[float] | None = [float(v) for v in predictors[name](row.features)]
                 message = None
@@ -419,7 +450,7 @@ def _summary(  # noqa: PLR0913  (cada argumento es una pieza distinta del resume
         name=info.name,
         model_id=info.model_id,
         training_id=info.training_id,
-        competes=info.name in COMPETITORS,
+        competes=info.name in CANDIDATES,
         scenarios=scenarios,
         status_counts=counts,
         feasibility_after=None if evaluated == 0 else admissible / evaluated,
@@ -568,11 +599,16 @@ def _compare(
     margin: float,
     what: str,
 ) -> tuple[CriterionResult, list[str]]:
-    """Criterios 3 y 4 entre los dos candidatos: gana quien tenga más de ``margin`` de ventaja."""
-    a, b = remaining
-    va, vb = values[a], values[b]
-    shown = {a: va, b: vb}
-    if va is None or vb is None:
+    """Criterios 3 y 4: siguen los que quedan a ``margin`` o menos del mejor.
+
+    Con dos candidatos es la regla de siempre: gana quien tenga **más de** ``margin`` de ventaja,
+    y si no, empate. Con tres, los que quedan más lejos del mejor salen; si queda uno, gana.
+    """
+    shown = {name: values[name] for name in remaining}
+    pair = len(remaining) == len(COMPETITORS)
+    numbers = {name: value for name, value in shown.items() if value is not None}
+    if len(numbers) < len(remaining):
+        whom = "los dos" if pair else "todos"
         return (
             _criterion(
                 order,
@@ -580,42 +616,72 @@ def _compare(
                 remaining,
                 evaluated=True,
                 decided=False,
-                note=f"sin {what} completa para los dos: empate, sigue el criterio siguiente",
+                note=f"sin {what} completa para {whom}: empate, sigue el criterio siguiente",
             ),
             remaining,
         )
-    if abs(va - vb) > margin:
-        winner = a if va < vb else b
+    best = min(numbers.values())
+    kept = [name for name in remaining if numbers[name] - best <= margin]
+    if len(kept) == 1:
+        winner = kept[0]
+        gap = min(numbers[name] - best for name in remaining if name != winner)
+        ahead = "" if pair else " que el siguiente"
         return (
             _criterion(
                 order,
                 shown,
-                [winner],
+                kept,
                 evaluated=True,
                 decided=True,
-                note=f"{winner} tiene {abs(va - vb):.3f} s menos de {what}: más de {margin} s",
+                note=f"{winner} tiene {gap:.3f} s menos de {what}{ahead}: más de {margin} s",
             ),
-            [winner],
+            kept,
+        )
+    if pair:
+        a, b = remaining
+        difference = abs(numbers[a] - numbers[b])
+        note = f"diferencia de {difference:.3f} s en {what}: {margin} s o menos, empate"
+    else:
+        out = [name for name in remaining if name not in kept]
+        note = f"quedan a {margin} s o menos del menor {what} ({best:.3f} s): {', '.join(kept)}" + (
+            f"; salen por más de {margin} s: {', '.join(out)}" if out else ""
         )
     return (
-        _criterion(
-            order,
-            shown,
-            remaining,
-            evaluated=True,
-            decided=False,
-            note=f"diferencia de {abs(va - vb):.3f} s en {what}: {margin} s o menos, empate",
-        ),
-        remaining,
+        _criterion(order, shown, kept, evaluated=True, decided=False, note=note),
+        kept,
     )
 
 
+def _paired_means(
+    found: Mapping[str, Mapping[tuple[str, int], SeedRecord]], names: Sequence[str]
+) -> dict[str, float | None]:
+    """La demora media de cada uno en los pares (escenario y semilla) que tienen todos ``names``,
+    contados y con demora. Con dos candidatos son los pares de ``_paired``."""
+    common: set[tuple[str, int]] | None = None
+    for name in names:
+        usable = {
+            pair
+            for pair, record in found[name].items()
+            if record.counted and record.mean_delay_s is not None
+        }
+        common = usable if common is None else common & usable
+    pairs = sorted(common or set())
+    return {
+        name: _mean(
+            value for pair in pairs if (value := found[name][pair].mean_delay_s) is not None
+        )
+        for name in names
+    }
+
+
 def _apply_criteria(
-    summaries: Mapping[str, CandidateSummary], paired_values: Mapping[str, float | None]
+    summaries: Mapping[str, CandidateSummary],
+    found: Mapping[str, Mapping[tuple[str, int], SeedRecord]],
+    competitors: Sequence[str],
 ) -> tuple[list[CriterionResult], list[str]]:
     """Los cinco criterios de D17, en orden; uno que ya no hace falta queda como no evaluado."""
     results: list[CriterionResult] = []
-    remaining = list(COMPETITORS)
+    remaining = list(competitors)
     first_result, remaining = _filter(
         1, remaining, {n: summaries[n].feasibility_after for n in remaining}, "factibilidad"
     )
@@ -624,14 +690,14 @@ def _apply_criteria(
         2, remaining, {n: summaries[n].coverage for n in remaining}, "cobertura"
     )
     results.append(second_result)
-    if len(remaining) == len(COMPETITORS):
+    if len(remaining) > 1:
         third, remaining = _compare(
-            3, remaining, paired_values, DELAY_MARGIN_S, "demora media pareada"
+            3, remaining, _paired_means(found, remaining), DELAY_MARGIN_S, "demora media pareada"
         )
         results.append(third)
     else:
         results.append(_skipped(3, remaining))
-    if len(remaining) == len(COMPETITORS):
+    if len(remaining) > 1:
         precision = {n: summaries[n].mae_final_s.get(ALL) for n in remaining}
         fourth, remaining = _compare(
             4, remaining, precision, PRECISION_MARGIN_S, "error de los verdes"
@@ -639,18 +705,16 @@ def _apply_criteria(
         results.append(fourth)
     else:
         results.append(_skipped(4, remaining))
-    if len(remaining) == len(COMPETITORS):
-        remaining = [MEDIAN]
-        results.append(
-            _criterion(
-                5,
-                {},
-                remaining,
-                evaluated=True,
-                decided=True,
-                note="empate en todo lo anterior: gana la mediana por ser más barata",
-            )
+    if len(remaining) > 1:
+        winner = next(name for name in CANDIDATES if name in remaining)
+        note = (
+            COST_NOTE
+            if winner == MEDIAN
+            else f"empate en todo lo anterior: gana {winner}, el primero del orden de costo "
+            "(mediana, XGBoost de regresión, clasificador de planes)"
         )
+        remaining = [winner]
+        results.append(_criterion(5, {}, remaining, evaluated=True, decided=True, note=note))
     else:
         results.append(_skipped(5, remaining))
     return results, remaining
@@ -676,15 +740,28 @@ def decide(  # noqa: PLR0913  (cada argumento es una pieza distinta de la selecc
     """El registro de la selección con el orden de D17 (ver el módulo).
 
     Raises:
-        SelectionError: si faltan los candidatos o el plan actual, una propuesta no es de un
-            escenario de validación del conjunto, o falta la simulación de un plan admisible.
+        SelectionError: si faltan los candidatos o el plan actual, sobra uno desconocido, una
+            propuesta no es de un escenario de validación del conjunto, o falta la simulación
+            de un plan admisible.
     """
     names = {info.name for info in candidates}
-    if names != {*COMPETITORS, CONTEXT}:
+    if CONTEXT not in names or len(names) != len(candidates):
         raise SelectionError("se esperan la mediana, XGBoost y el plan actual", "candidates")
+    try:
+        competitors = competitors_of(names - {CONTEXT})
+    except SelectionError as error:
+        raise SelectionError(
+            "se esperan la mediana, XGBoost y el plan actual (y, si se agrega, el clasificador "
+            "de planes)",
+            "candidates",
+        ) from error
     validation = {row.scenario_id: row for row in dataset.rows_of("validation")}
     if any(p.scenario_id not in validation for p in proposals):
         raise SelectionError("una propuesta no es de un escenario de validación", "proposals")
+    if any(p.candidate not in names for p in proposals):
+        raise SelectionError(
+            "una propuesta es de un candidato que no está en la selección", "proposals"
+        )
     records = {(r.scenario_id, r.plan_key, r.seed): r for r in seed_records}
     keys = _key_of(proposals)
     for name, by_scenario in keys.items():
@@ -710,17 +787,14 @@ def decide(  # noqa: PLR0913  (cada argumento es una pieza distinta de la selecc
     }
     family_of = {scenario_id: row.group_id for scenario_id, row in validation.items()}
     pairs = [(XGBOOST, MEDIAN), (XGBOOST, CONTEXT), (MEDIAN, CONTEXT)]
+    if XGBOOST_PLAN in competitors:
+        pairs += [(XGBOOST_PLAN, MEDIAN), (XGBOOST_PLAN, XGBOOST), (XGBOOST_PLAN, CONTEXT)]
     intervals: list[PairedInterval] = []
-    paired_values: dict[str, float | None] = {}
     for first, second in pairs:
         differences, excluded = _paired(found[first], found[second])
         intervals.append(paired_interval(first, second, differences, family_of, excluded))
-        if (first, second) == (XGBOOST, MEDIAN):
-            # Medias pareadas solo en los pares que los dos tienen (mismo escenario y semilla).
-            for name in COMPETITORS:
-                values = [found[name][pair].mean_delay_s for pair in differences]
-                paired_values[name] = _mean(v for v in values if v is not None)
-    results, remaining = _apply_criteria(summaries, paired_values)
+    # Medias pareadas en los pares que tienen todos los que siguen (mismo escenario y semilla).
+    results, remaining = _apply_criteria(summaries, found, competitors)
     winner = remaining[0] if remaining else None
     decisive = next((r for r in results if r.decided), None)
     reason = (

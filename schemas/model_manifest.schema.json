@@ -29,8 +29,11 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "1.0.0",
       "default": "1.0.0",
+      "enum": [
+        "1.0.0",
+        "1.1.0"
+      ],
       "title": "Schema Version",
       "type": "string"
     },
@@ -57,7 +60,8 @@
     "algorithm": {
       "enum": [
         "median",
-        "xgboost_per_output"
+        "xgboost_per_output",
+        "xgboost_plan_choice"
       ],
       "title": "Algorithm",
       "type": "string"
@@ -137,7 +141,7 @@
     "artifacts",
     "environment"
   ],
-  "title": "Contrato model_manifest v1.0",
+  "title": "Contrato model_manifest v1.1",
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

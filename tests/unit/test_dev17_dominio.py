@@ -1,6 +1,7 @@
 """Paquete del modelo, parte 1: manifiesto del contrato y dominio de demanda (DEV17 F1; D1 de F0).
 
-- El manifiesto tiene los mismos campos que ``schemas/model_manifest.schema.json`` v1.0.0.
+- El manifiesto tiene los mismos campos que ``schemas/model_manifest.schema.json``: la versión 1.1.0
+  solo agrega el algoritmo ``xgboost_plan_choice``, que la exige (ADR13); un 1.0.0 sigue valiendo.
 - El dominio se aprende **solo** de las filas de entrenamiento (QA15).
 - Toda demanda dentro de los límites del caso recibe sus entradas; si queda fuera de lo aprendido,
   con un aviso que nombra las entradas (pedido del PO: aceptar cualquier demanda, también la baja).
@@ -87,13 +88,33 @@ def test_the_manifest_has_the_fields_of_the_contract() -> None:
     assert set(fields) == set(schema["properties"])
     required = {name for name, field in fields.items() if field.is_required()}
     assert required == set(schema["required"])
-    assert schema["properties"]["schema_version"]["const"] == "1.0.0"
-    assert schema["properties"]["algorithm"]["enum"] == ["median", "xgboost_per_output"]
+    assert schema["title"] == "Contrato model_manifest v1.1"
+    assert schema["properties"]["schema_version"]["enum"] == ["1.0.0", "1.1.0"]
+    assert schema["properties"]["schema_version"]["default"] == "1.0.0"
+    assert schema["properties"]["algorithm"]["enum"] == [
+        "median",
+        "xgboost_per_output",
+        "xgboost_plan_choice",
+    ]
 
 
 def test_the_fixture_of_the_contract_is_a_valid_manifest() -> None:
     data = json.loads((ROOT / "tests/fixtures/model_manifest.json").read_text(encoding="utf-8"))
     assert ModelManifest.model_validate(data).status == "draft"
+
+
+def test_the_plan_classifier_needs_the_contract_1_1_0() -> None:
+    """ADR13: el clasificador de planes solo existe en la 1.1.0; la 1.0.0 sigue valiendo."""
+    data = json.loads((ROOT / "tests/fixtures/model_manifest.json").read_text(encoding="utf-8"))
+    chooser = {**data, "algorithm": "xgboost_plan_choice"}
+    with pytest.raises(ValidationError, match=r"1\.1\.0"):
+        ModelManifest.model_validate({**chooser, "schema_version": "1.0.0"})
+    assert ModelManifest.model_validate({**chooser, "schema_version": "1.1.0"}).algorithm == (
+        "xgboost_plan_choice"
+    )
+    assert ModelManifest.model_validate({**data, "schema_version": "1.1.0"}).status == "draft"
+    with pytest.raises(ValidationError):
+        ModelManifest.model_validate({**data, "schema_version": "1.2.0"})
 
 
 @pytest.mark.parametrize(

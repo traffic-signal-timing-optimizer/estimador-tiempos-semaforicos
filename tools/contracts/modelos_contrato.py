@@ -250,12 +250,13 @@ class Label(Base):
         if self.evidence_status=='evaluated' and self.status=='reference' and (self.candidate_count<1 or self.simulation_count<1): raise ValueError('evaluated label requires evidence')
         return self
 class ModelManifest(Base):
-    schema_version:Literal['1.0.0']='1.0.0'
+    # v1.1.0 (ADR13, 2026-11-29): agrega xgboost_plan_choice, que exige 1.1.0; los 1.0.0 siguen valiendo.
+    schema_version:Literal['1.0.0','1.1.0']='1.0.0'
     model_id:str
     status:Literal['draft','frozen']
     case_id:str
     case_version:str
-    algorithm:Literal['median','xgboost_per_output']
+    algorithm:Literal['median','xgboost_per_output','xgboost_plan_choice']
     feature_order:list[str]=Field(min_length=1)
     variable_slot_order:list[str]=Field(min_length=1)
     rules_version:str
@@ -267,6 +268,7 @@ class ModelManifest(Base):
     environment:dict[str,str]
     @model_validator(mode='after')
     def ready(self):
+        if self.algorithm=='xgboost_plan_choice' and self.schema_version!='1.1.0': raise ValueError('xgboost_plan_choice requires schema 1.1.0')
         if self.status=='frozen' and not self.artifacts: raise ValueError('frozen model needs artifacts')
         if len(set(self.feature_order))!=len(self.feature_order): raise ValueError('duplicate feature')
         return self

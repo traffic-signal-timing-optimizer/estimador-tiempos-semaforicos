@@ -1,6 +1,6 @@
 # ADR05: XGBoost como candidato y mediana como predictor sencillo
 
-- **Estado:** Aceptada el 2026-11-08 (DEC09, por delegación del PO)
+- **Estado:** Aceptada el 2026-11-08 (DEC09, por delegación del PO). La precisión 5 la cambia ADR13 (2026-11-29): se agrega un tercer candidato
 - **Tipo:** V/P
 - **Fecha de registro:** 2026-10-19
 - **Fuente:** `documentacion/documentos/01_Diseno_tecnico.md`, sección «Arquitectura y decisiones registradas»

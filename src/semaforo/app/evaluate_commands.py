@@ -45,12 +45,11 @@ from typing import Literal, cast
 
 from semaforo.app.doctor_probe import memory_bytes
 from semaforo.app.plan_commands import EstimateResult, estimate_request
-from semaforo.aprendizaje.boosting import read_xgboost
 from semaforo.aprendizaje.bundle import read_bundle
 from semaforo.aprendizaje.dataset_format import Dataset, read_dataset
 from semaforo.aprendizaje.model_selection import plan_key
 from semaforo.aprendizaje.split_store import read_split
-from semaforo.aprendizaje.train import read_training
+from semaforo.aprendizaje.trainings import read_any_training
 from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
 from semaforo.caso.json_input import read_json
@@ -452,7 +451,7 @@ def _training_cost(
 ) -> tuple[float, str]:
     """Duración del entrenamiento del paquete, comprobando que el paquete salió de él."""
     folder = resolve(workspace, spec.trainings[alternative])
-    record = read_training(folder).record if alternative == "model" else read_xgboost(folder).record
+    record = read_any_training(folder).record
     bundle = read_bundle(resolve(workspace, spec.bundles[alternative]), case, order)
     if bundle.bundle.manifest.training_run_id != record.training_id:
         raise _error(

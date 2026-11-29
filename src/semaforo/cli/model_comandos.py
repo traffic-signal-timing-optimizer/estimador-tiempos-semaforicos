@@ -69,12 +69,20 @@ def add_model_commands(
     dataset_help = "carpeta del conjunto (derivados/conjuntos/<caso>/<fecha>_<huella>)"
     train = actions.add_parser("train", help="entrena con el conjunto y publica el entrenamiento")
     train.add_argument("--dataset", type=Path, required=True, help=dataset_help)
-    train.add_argument("--algorithm", choices=("median", "xgboost"), required=True)
+    train.add_argument(
+        "--algorithm",
+        choices=("median", "xgboost", "xgboost_plan"),
+        required=True,
+        help="xgboost_plan: XGBoost que elige un plan completo entre las etiquetas (ADR13)",
+    )
     train.add_argument(
         "--config",
         type=Path,
         default=None,
-        help="configuraciones de XGBoost (JSON); por defecto, las 12 de D14",
+        help=(
+            "configuraciones (JSON); por defecto, las 12 de D14 para xgboost y las 4 de A4 para "
+            "xgboost_plan"
+        ),
     )
     select = actions.add_parser(
         "select", help="propone, simula en validación, elige y publica la selección (usa SUMO)"

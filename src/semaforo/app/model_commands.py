@@ -3,9 +3,11 @@
 El contrato de la CLI (documento 01) pide ``model train / select --dataset --split --config`` con
 «paquete y registro de selección». Aquí:
 
-- ``train``: entrena la mediana o XGBoost con un conjunto publicado y publica el entrenamiento. El
-  conjunto ya fija su partición (``split_id`` verificado al leerlo), así que no hace falta pasarla.
-  ``--config`` (opcional) es la lista de configuraciones de XGBoost; sin ella, las 12 de D14.
+- ``train``: entrena la mediana, XGBoost o el clasificador que elige un plan completo
+  (``xgboost_plan``, ADR13) con un conjunto publicado y publica el entrenamiento. El conjunto ya
+  fija su partición (``split_id`` verificado al leerlo), así que no hace falta pasarla.
+  ``--config`` (opcional) es la lista de configuraciones; sin ella, las 12 de D14 para XGBoost y
+  las 4 de A4 para el clasificador.
 - ``select``: hace lo que hizo DEV16 F4 con un guion: propone, simula en validación, elige y
   publica la selección. ``--config`` dice dónde está cada insumo y las opciones de SUMO **del
   caso**, que no van en el código (``SelectionConfig``). Con la bitácora de una validación anterior
@@ -54,7 +56,14 @@ from semaforo.aprendizaje.model_selection import (
     propose,
     publish_selection,
 )
+from semaforo.aprendizaje.plan_choice import (
+    PlanChoiceConfig,
+    publish_plan_choice,
+    read_plan_choice,
+    train_plan_choice,
+)
 from semaforo.aprendizaje.train import publish_training, read_training, train_median
+from semaforo.aprendizaje.trainings import read_any_training, training_predictor
 from semaforo.aprendizaje.validation_runs import (
     JOURNAL_VERSION,
     ValidationSetup,
@@ -106,7 +115,8 @@ GIB = 1024**3
 POLICIES: dict[str, IncidentPolicy] = {
     policy.rule_id: policy for policy in (STRICT_POLICY, RULE_C_POLICY, DEV16_DEVELOPMENT_POLICY)
 }
-Algorithm = Literal["median", "xgboost"]
+Algorithm = Literal["median", "xgboost", "xgboost_plan"]
+Candidate = Literal["median", "xgboost", "xgboost_plan"]
 
 
 def _bad(message: str, field: str | None = None) -> DomainError:
@@ -139,7 +149,7 @@ class TrainResult(FrozenModel):
     environment: dict[str, str]
 
 
-def _grid(config: Path | None) -> list[XGBoostConfig] | None:
+def _grid[C: FrozenModel](config: Path | None, kind: type[C]) -> list[C] | None:
     if config is None:
         return None
     data = read_json(config, "configuraciones")
@@ -147,7 +157,7 @@ def _grid(config: Path | None) -> list[XGBoostConfig] | None:
         raise _bad(f"las configuraciones deben ser una lista de 1 a {MAX_CONFIGS}", "config")
     try:
         items: list[object] = list(data)  # pyright: ignore[reportUnknownArgumentType]
-        return [XGBoostConfig.model_validate(item) for item in items]
+        return [kind.model_validate(item) for item in items]
     except ValidationError as error:
         raise _bad(f"una configuración no es válida ({error.error_count()} problemas)") from error
 
@@ -174,9 +184,14 @@ def train_model(
             raise _bad("la mediana no tiene configuraciones", "config")
         published = publish_training(workspace, train_median(dataset, env))
         folder, record = published.folder, read_training(published.folder).record
-    else:
-        boosted = publish_xgboost(workspace, train_xgboost(dataset, env, grid=_grid(config)))
+    elif algorithm == "xgboost":
+        grid = _grid(config, XGBoostConfig)
+        boosted = publish_xgboost(workspace, train_xgboost(dataset, env, grid=grid))
         folder, record = boosted.folder, read_xgboost(boosted.folder).record
+    else:
+        plans = _grid(config, PlanChoiceConfig)
+        chooser = publish_plan_choice(workspace, train_plan_choice(dataset, env, grid=plans))
+        folder, record = chooser.folder, read_plan_choice(chooser.folder).record
     return TrainResult(
         algorithm=algorithm,
         training_id=record.training_id,
@@ -210,7 +225,7 @@ class SelectionConfig(FrozenModel):
     current_program: str
     sumo_options: dict[str, float | bool]
     selection_rule: str
-    candidates: dict[Literal["median", "xgboost"], str] = Field(min_length=1)
+    candidates: dict[Candidate, str] = Field(min_length=1)
     journal: str
 
 
@@ -281,14 +296,15 @@ def _candidates(
     predictors: dict[str, Callable[[Sequence[float]], Sequence[float]]] = {}
     infos: list[CandidateInfo] = []
     for name, folder in sorted(config.candidates.items()):
-        if name == "median":
-            median = read_training(_path(workspace, folder))
-            model_id, record = median.model.model_id, median.record
-            predictors[name] = median.model.predict
-        else:
-            boosted = read_xgboost(_path(workspace, folder))
-            model_id, record = boosted.model.model_id, boosted.record
-            predictors[name] = boosted.predictor.predict
+        stored = read_any_training(_path(workspace, folder))
+        model_id, record = stored.model.model_id, stored.record
+        if record.algorithm != name:
+            raise DomainError(
+                ErrorCode.MODEL_INCOMPATIBLE,
+                f"«{name}» apunta a un entrenamiento de {record.algorithm}",
+                name,
+            )
+        predictors[name] = training_predictor(stored)
         if record.dataset_id != dataset.dataset_id:
             raise DomainError(
                 ErrorCode.MODEL_INCOMPATIBLE, f"«{name}» no se entrenó con este conjunto", name

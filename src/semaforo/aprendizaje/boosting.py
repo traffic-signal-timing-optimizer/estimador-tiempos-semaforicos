@@ -82,6 +82,8 @@ __all__ = [
     "cross_validate",
     "fit_xgboost",
     "load_predictor",
+    "native_json",
+    "output_errors",
     "publish_xgboost",
     "read_xgboost",
     "train_xgboost",
@@ -327,11 +329,12 @@ def _predict(boosters: Sequence[xgb.Booster], features: np.ndarray) -> list[list
     return [[float(column[row]) for column in columns] for row in range(features.shape[0])]
 
 
-def _errors(
+def output_errors(
     outputs: Sequence[str],
     predictions: Sequence[Sequence[float]],
     targets: Sequence[Sequence[float]],
 ) -> dict[str, float]:
+    """Error absoluto medio por tramo variable y de todos juntos (``all``), en segundos."""
     if not predictions:
         raise OutputError("no hay filas para medir el error", "rows")
     errors: dict[str, float] = {}
@@ -408,7 +411,7 @@ def _score(
             FoldScore(
                 fold=fold,
                 held_out=[row.scenario_id for row in held_out],
-                mae_s=_errors(dataset.output_order, predictions, targets),
+                mae_s=output_errors(dataset.output_order, predictions, targets),
             )
         )
         all_predictions.extend(predictions)
@@ -416,7 +419,7 @@ def _score(
     return ConfigScore(
         config=config,
         folds=scores,
-        cv_mae_s=_errors(dataset.output_order, all_predictions, all_targets),
+        cv_mae_s=output_errors(dataset.output_order, all_predictions, all_targets),
     )
 
 
@@ -432,7 +435,7 @@ def _median_score(
         ]
         predictions.extend([medians] * len(held_out))
         targets.extend(row.targets for row in held_out)
-    return _errors(dataset.output_order, predictions, targets)
+    return output_errors(dataset.output_order, predictions, targets)
 
 
 def choose_configuration(
@@ -499,8 +502,9 @@ def _booster_file(slot: str) -> str:
     return f"{BOOSTER_PREFIX}{slot}.json"
 
 
-def _native_json(data: bytes, name: str) -> bytearray:
-    """Los bytes de un regresor, solo si son el JSON nativo de XGBoost (ADR08).
+def native_json(data: bytes, name: str) -> bytearray:
+    """Los bytes de un regresor (o del clasificador de planes), solo si son el JSON nativo de
+    XGBoost (ADR08).
 
     ``load_model`` también aceptaría el formato binario antiguo o UBJ. Aquí se exige JSON: un
     objeto con ``learner`` y ``version``. Ningún formato ejecuta código, pero así solo entra el
@@ -539,7 +543,7 @@ def _load(model: XGBoostModel, boosters: Mapping[str, bytes]) -> XGBoostPredicto
     loaded: list[xgb.Booster] = []
     for slot in model.output_order:
         name = model.booster_files[slot]
-        raw = _native_json(boosters[name], name)
+        raw = native_json(boosters[name], name)
         booster = xgb.Booster(params={"nthread": 1})
         # La firma de la librería declara un PathLike sin tipo; aquí siempre llegan bytes.
         booster.load_model(raw)  # pyright: ignore[reportUnknownMemberType]
@@ -609,7 +613,7 @@ def train_xgboost(  # noqa: PLR0913  (cada parámetro de D15 y D16 queda a la vi
     model, boosters = fit_xgboost(dataset, cross_validation, seed)
     predictor = _load(model, boosters)
     rows = dataset.rows_of("train")
-    errors = _errors(
+    errors = output_errors(
         model.output_order,
         [predictor.predict(row.features) for row in rows],
         [row.targets for row in rows],

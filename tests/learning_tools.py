@@ -18,6 +18,8 @@ NOW = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 PROTOCOL = "PROTOCOLO_DE_PRUEBA"
 FIXED = {"s2": 3.0, "s3": 1.0, "s5": 3.0, "s6": 1.0}
 SEEDS = [2001, 2002, 2003]
+# Los tres planes de las etiquetas de ``plan_dataset`` (clasificador de planes, ADR13).
+EAST, NORTH, EVEN = [20.0, 40.0], [40.0, 20.0], [30.0, 30.0]
 
 
 def write_label(  # noqa: PLR0913  (cada dato de la etiqueta sintética)
@@ -198,3 +200,53 @@ def case_dataset(train: int = 12, validation: int = 4) -> Dataset:
     text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     dataset_id = f"dataset-{sha256_bytes(text.encode('utf-8'))[:16]}"
     return Dataset.model_validate({"dataset_id": dataset_id, **fields})
+
+
+def label_of(north: float, east: float) -> list[float]:
+    """El plan de cada demanda: más verde para la calle que carga más; parejo si casi empatan."""
+    if north - east > 150:
+        return NORTH
+    if east - north > 150:
+        return EAST
+    return EVEN
+
+
+def plan_dataset(
+    train: int = 36, validation: int = 6, label: Callable[[float, float], list[float]] = label_of
+) -> Dataset:
+    """Un conjunto con las entradas del caso de ejemplo y tres planes como etiqueta."""
+    case = the_case()
+
+    def row(number: int, assignment: str) -> dict[str, object]:
+        north = 200.0 + (number * 97.0) % 700.0
+        east = 200.0 + (number * 61.0 + 150.0) % 700.0
+        return {
+            "scenario_id": f"{assignment[:3]}-{number:02d}",
+            "group_id": f"F{assignment[:3]}{number:02d}",
+            "label_id": f"label-{assignment[:3]}-{number:02d}",
+            "assignment": assignment,
+            "features": demand_inputs(case, demand_of(north, east)),
+            "targets": label(north, east),
+        }
+
+    rows = [row(n, "train") for n in range(train)] + [
+        row(n + 100, "validation") for n in range(validation)
+    ]
+    fields: dict[str, object] = {
+        "case_id": case.case_id,
+        "case_version": case.case_version,
+        "split_id": "split-sintetico",
+        "scenario_set_content_id": "set-sintetico",
+        "protocol_id": PROTOCOL,
+        "input_order": input_order(case),
+        "vector_inputs": 6,
+        "summary_inputs": 2,
+        "output_order": output_order(case),
+        "fixed_s": 8.0,
+        "rows": rows,
+        "excluded": [],
+    }
+    text = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return Dataset.model_validate(
+        {"dataset_id": f"dataset-{sha256_bytes(text.encode())[:16]}", **fields}
+    )

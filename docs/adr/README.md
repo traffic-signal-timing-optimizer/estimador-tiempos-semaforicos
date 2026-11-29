@@ -16,6 +16,7 @@ Los ADR01 a ADR08 provienen de `documentacion/documentos/01_Diseno_tecnico.md` y
 | [ADR10](ADR10-firma-de-validate-case.md) | Firma de la validación del caso: `validate_case(ruta)` | P (equipo) | Aceptada (2026-10-30) | Implementada en F3 de DEV02 |
 | [ADR11](ADR11-salidas-de-medicion.md) | Salidas de medición de las corridas preparadas (FCD en la zona y no iniciados) | P (equipo) | Aceptada (2026-11-02, por delegación del PO); enmendada en DEV19 F5 (zona = aproximación modelada) | Implementada en DEV19 |
 | [ADR12](ADR12-base-de-evidencia-postgresql.md) | Base de evidencia en PostgreSQL y panel estático | P (equipo) | Aceptada (2026-11-08; aprobada por el PO en DEV31 F0) | Implementada en DEV31 |
+| [ADR13](ADR13-clasificador-de-planes.md) | Un tercer candidato que elige un plan completo (cambia la precisión 5 de ADR05 y D24 de DEV16) | V/P (equipo) | Aceptada (2026-11-29, por el PO; opción A) | Se implementa en DEV25-M1 (acta `2026-11-29-dev25-m1-opcion-a-plan`); el esquema de la base queda pendiente |
 
 Estados posibles: Propuesta, Aceptada, Rechazada, Sustituida.
 

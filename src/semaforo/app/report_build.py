@@ -19,12 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from semaforo.aprendizaje.boosting import read_xgboost
 from semaforo.aprendizaje.bundle import BUNDLES, read_bundle
 from semaforo.aprendizaje.dataset import DATASETS
 from semaforo.aprendizaje.model_selection import SELECTIONS, read_selection
 from semaforo.aprendizaje.split_store import SPLITS, read_split
-from semaforo.aprendizaje.train import TRAININGS, read_training
+from semaforo.aprendizaje.train import TRAININGS
+from semaforo.aprendizaje.trainings import read_any_training
 from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
 from semaforo.datos.scenario_set import SCENARIO_SETS, read_scenario_set
@@ -82,10 +82,9 @@ def _generic(folder: Path) -> object:
 
 
 def _training(folder: Path) -> object:
-    """Mediana o XGBoost, cada uno con su lector, según lo que diga su manifiesto."""
-    if _manifest(folder).get("algorithm") == "xgboost":
-        return read_xgboost(folder)
-    return read_training(folder)
+    """Mediana, XGBoost o el clasificador de planes, cada uno con su lector, según lo que diga su
+    manifiesto (``read_any_training``)."""
+    return read_any_training(folder)
 
 
 def _phases(case: Case, case_path: Path) -> list[tuple[str, str, str, str, Reader]]:

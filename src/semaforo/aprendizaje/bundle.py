@@ -3,11 +3,14 @@
 Un paquete junta en una carpeta, de solo lectura, lo que hace falta para proponer tiempos sin SUMO:
 ``<datos>/derivados/paquetes/<caso>/<AAAAMMDDTHHMMSSZ>_<huella8>/`` con
 
-- ``model_manifest.json``: el contrato ``model_manifest`` v1.0.0 (``schemas/``), sin cambios. Su
-  ``model_id`` es el identificador del **paquete** (``bundle-…``), la huella de su contenido;
+- ``model_manifest.json``: el contrato ``model_manifest`` (``schemas/``). Su ``model_id`` es el
+  identificador del **paquete** (``bundle-…``), la huella de su contenido. La mediana y XGBoost de
+  regresión se arman en la versión 1.0.0, sin cambios; el clasificador que elige un plan completo
+  (``xgboost_plan_choice``, ADR13) exige la 1.1.0, la única que lo admite;
 - ``dominio.json`` (ver abajo);
 - los archivos del modelo, copiados **byte a byte** de su entrenamiento: ``modelo.json`` y, para
-  XGBoost, un ``xgb_<tramo>.json`` por tramo en el JSON nativo de la librería (nunca pickle);
+  XGBoost, un ``xgb_<tramo>.json`` por tramo (o ``xgb_plan.json`` para el clasificador) en el JSON
+  nativo de la librería (nunca pickle);
 - ``manifiesto.json``: la huella de cada archivo (DEV08), la huella del paquete completo y quién lo
   armó y cuándo. Es lo único que cambia si se arma dos veces.
 
@@ -22,7 +25,8 @@ Al **abrir** un paquete se comprueba todo y lo primero que no cuadra lo rechaza:
 - los identificadores del modelo y del paquete, recalculados desde el contenido: ``HASH_MISMATCH``;
 - que el paquete sea del caso vigente: versión, reglas, límites y orden de entradas y salidas
   (``MODEL_INCOMPATIBLE``);
-- los regresores, solo si son JSON nativo; un pickle no se carga y no se ejecuta.
+- los regresores y el clasificador, solo si son JSON nativo; un pickle no se carga y no se
+  ejecuta.
 
 **Congelar** (D3 de F0) publica un paquete nuevo con ``status = frozen`` y los mismos archivos del
 modelo. Solo se admite con el protocolo del conjunto **congelado** (``PROTOCOL_NOT_FROZEN`` si no):
@@ -56,23 +60,29 @@ from typing import Literal, Self
 from pydantic import Field, ValidationError, model_validator
 
 from semaforo.aprendizaje.boosting import (
+    StoredXGBoost,
     XGBoostModel,
     XGBoostPredictor,
     load_predictor,
-    read_xgboost,
     xgboost_model_id,
 )
 from semaforo.aprendizaje.dataset_format import Dataset
 from semaforo.aprendizaje.features import demand_inputs, input_order, output_order
+from semaforo.aprendizaje.plan_choice import (
+    PlanChoiceModel,
+    PlanChoicePredictor,
+    load_plan_predictor,
+    plan_choice_model_id,
+)
 from semaforo.aprendizaje.train import (
     MANIFEST_FILE,
     MODEL_FILE,
     MedianModel,
-    TrainingManifest,
+    StoredTraining,
     TrainingRecord,
     median_model_id,
-    read_training,
 )
+from semaforo.aprendizaje.trainings import read_any_training
 from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.case import Case
@@ -112,7 +122,8 @@ __all__ = [
     "read_bundle",
 ]
 
-ManifestAlgorithm = Literal["median", "xgboost_per_output"]
+ManifestAlgorithm = Literal["median", "xgboost_per_output", "xgboost_plan_choice"]
+ContractVersion = Literal["1.0.0", "1.1.0"]
 BUNDLES = "derivados/paquetes"
 MODEL_MANIFEST_FILE = "model_manifest.json"
 DOMAIN_FILE = "dominio.json"
@@ -122,7 +133,21 @@ MAX_FILE_BYTES = 16 * 1024 * 1024
 TRAINING_ALGORITHMS: dict[str, ManifestAlgorithm] = {
     "median": "median",
     "xgboost": "xgboost_per_output",
+    "xgboost_plan": "xgboost_plan_choice",
 }
+# La versión del contrato con la que se arma cada algoritmo: la 1.1.0 solo hace falta para el
+# clasificador de planes (ADR13); la mediana y XGBoost de regresión siguen con los mismos bytes.
+CONTRACT_OF: dict[ManifestAlgorithm, ContractVersion] = {
+    "median": "1.0.0",
+    "xgboost_per_output": "1.0.0",
+    "xgboost_plan_choice": "1.1.0",
+}
+BUNDLE_PREFIX: dict[ManifestAlgorithm, str] = {
+    "median": "median",
+    "xgboost_per_output": "xgboost",
+    "xgboost_plan_choice": "xgboost-plan",
+}
+type ModelData = MedianModel | XGBoostModel | PlanChoiceModel
 
 
 # --- contrato model_manifest v1.0.0 --------------------------------------------------------------
@@ -137,9 +162,10 @@ class BundleArtifact(FrozenModel):
 
 
 class ModelManifest(FrozenModel):
-    """El contrato ``model_manifest`` v1.0.0, tal como está en ``schemas/``."""
+    """El contrato ``model_manifest``, tal como está en ``schemas/``: la 1.0.0 y la 1.1.0, que
+    solo agrega el algoritmo ``xgboost_plan_choice`` (ADR13)."""
 
-    schema_version: Literal["1.0.0"] = "1.0.0"
+    schema_version: ContractVersion = "1.0.0"
     model_id: str
     status: Literal["draft", "frozen"]
     case_id: str
@@ -157,6 +183,8 @@ class ModelManifest(FrozenModel):
 
     @model_validator(mode="after")
     def _ready(self) -> Self:
+        if self.algorithm == "xgboost_plan_choice" and self.schema_version != "1.1.0":
+            raise ValueError("xgboost_plan_choice solo existe desde la versión 1.1.0 del contrato")
         if self.status == "frozen" and not self.artifacts:
             raise ValueError("un modelo congelado necesita sus archivos")
         if len(set(self.feature_order)) != len(self.feature_order):
@@ -346,7 +374,7 @@ def check_demand(case: Case, domain: ModelDomain, demand: Sequence[DemandRow]) -
 # --- el paquete -----------------------------------------------------------------------------------
 
 
-type Predictor = MedianModel | XGBoostPredictor
+type Predictor = MedianModel | XGBoostPredictor | PlanChoicePredictor
 
 
 class BundleManifest(FrozenModel):
@@ -396,7 +424,7 @@ class StoredBundle:
     folder: Path
     manifest: BundleManifest
     bundle: Bundle
-    model: MedianModel | XGBoostModel
+    model: ModelData
     predictor: Predictor
 
     def check(self, case: Case, demand: Sequence[DemandRow]) -> DemandCheck:
@@ -425,7 +453,7 @@ def _package_sha256(files: Mapping[str, str]) -> str:
 def _bundle_id(manifest: ModelManifest) -> str:
     content = manifest.model_dump(mode="json")
     del content["model_id"], content["schema_version"]
-    prefix = "median" if manifest.algorithm == "median" else "xgboost"
+    prefix = BUNDLE_PREFIX[manifest.algorithm]
     return f"bundle-{prefix}-{_digest(content)[:ID_HASH_CHARS]}"
 
 
@@ -462,26 +490,21 @@ def _read_file(folder: Path, name: str, expected: str) -> bytes:
     return data
 
 
-def _trained(
-    folder: Path,
-) -> tuple[MedianModel | XGBoostModel, TrainingRecord, dict[str, bytes]]:
+def _trained(folder: Path) -> tuple[ModelData, TrainingRecord, dict[str, bytes]]:
     """El modelo de un entrenamiento publicado, su registro y sus archivos, ya verificados."""
-    peek = read_verified(folder, MANIFEST_FILE, TrainingManifest, lambda m: m.files)
-    if peek.algorithm == "median":
-        median = read_training(folder)
-        model: MedianModel | XGBoostModel = median.model
-        record, hashes, names = median.record, median.manifest.files, [MODEL_FILE]
+    stored = read_any_training(folder)
+    if isinstance(stored, StoredTraining):
+        names = [MODEL_FILE]
+    elif isinstance(stored, StoredXGBoost):
+        names = [MODEL_FILE, *sorted(stored.model.booster_files.values())]
     else:
-        boosted = read_xgboost(folder)
-        model, record, hashes = boosted.model, boosted.record, boosted.manifest.files
-        names = [MODEL_FILE, *sorted(boosted.model.booster_files.values())]
+        names = [MODEL_FILE, stored.model.booster_file]
+    hashes = stored.manifest.files
     files = {name: _read_file(folder, name, hashes[name]) for name in names}
-    return model, record, files
+    return stored.model, stored.record, files
 
 
-def _check_case(
-    case: Case, order: AdjustOrder | None, model: MedianModel | XGBoostModel, rules: str
-) -> None:
+def _check_case(case: Case, order: AdjustOrder | None, model: ModelData, rules: str) -> None:
     """Exige que el modelo sea del caso vigente (``MODEL_INCOMPATIBLE`` si no).
 
     Las reglas incluyen el orden de ajuste del caso (I3 de DEV17): un paquete armado con otro orden,
@@ -524,14 +547,16 @@ def build_bundle(
     _check_case(case, order, model, rules)
     domain = build_domain(case, dataset)
     environment = dict(record.environment)
-    if isinstance(model, XGBoostModel):
+    if isinstance(model, XGBoostModel | PlanChoiceModel):
         environment["xgboost"] = model.library_version
+    algorithm = TRAINING_ALGORITHMS[model.algorithm]
     base = ModelManifest(
+        schema_version=CONTRACT_OF[algorithm],
         model_id="pendiente",
         status="draft",
         case_id=case.case_id,
         case_version=case.case_version,
-        algorithm=TRAINING_ALGORITHMS[model.algorithm],
+        algorithm=algorithm,
         feature_order=model.input_order,
         variable_slot_order=model.output_order,
         rules_version=rules,
@@ -637,22 +662,29 @@ def _missing(message: str) -> TrazabilidadError:
     return TrazabilidadError(ErrorCode.INPUT_SCHEMA, message, MANIFEST_FILE)
 
 
-def _inner_model(manifest: ModelManifest, data: bytes) -> MedianModel | XGBoostModel:
+def _inner_model(manifest: ModelManifest, data: bytes) -> ModelData:
     """``modelo.json`` del paquete, con su identificador recalculado."""
     if manifest.algorithm == "median":
         median = _parsed(MODEL_FILE, data, MedianModel)
         if median_model_id(median) != median.model_id:
             raise _forged("el modelo no corresponde a su identificador", MODEL_FILE)
         return median
+    if manifest.algorithm == "xgboost_plan_choice":
+        chooser = _parsed(MODEL_FILE, data, PlanChoiceModel)
+        if plan_choice_model_id(chooser) != chooser.model_id:
+            raise _forged("el modelo no corresponde a su identificador", MODEL_FILE)
+        return chooser
     boosted = _parsed(MODEL_FILE, data, XGBoostModel)
     if xgboost_model_id(boosted) != boosted.model_id:
         raise _forged("el modelo no corresponde a su identificador", MODEL_FILE)
     return boosted
 
 
-def _model_files(manifest: ModelManifest, model: MedianModel | XGBoostModel) -> list[str]:
+def _model_files(manifest: ModelManifest, model: ModelData) -> list[str]:
     if isinstance(model, MedianModel):
         return [MODEL_FILE]
+    if isinstance(model, PlanChoiceModel):
+        return [MODEL_FILE, model.booster_file]
     if set(model.booster_files) != set(manifest.variable_slot_order):
         raise _forged("los regresores no son uno por tramo", MODEL_FILE)
     return [MODEL_FILE, *sorted(model.booster_files.values())]
@@ -662,7 +694,7 @@ def _consistent(
     stored: BundleManifest,
     manifest: ModelManifest,
     domain: ModelDomain,
-    model: MedianModel | XGBoostModel,
+    model: ModelData,
 ) -> None:
     """Exige que el manifiesto, el contrato, el dominio y el modelo digan lo mismo."""
     same = (
@@ -680,9 +712,13 @@ def _consistent(
         raise _missing("el manifiesto, el contrato, el dominio y el modelo no coinciden")
 
 
-def _predictor(model: MedianModel | XGBoostModel, files: Mapping[str, bytes]) -> Predictor:
+def _predictor(model: ModelData, files: Mapping[str, bytes]) -> Predictor:
     if isinstance(model, MedianModel):
         return model
+    if isinstance(model, PlanChoiceModel):
+        if sha256_bytes(files[model.booster_file]) != model.booster_sha256:
+            raise _forged("el clasificador no es el del modelo", model.booster_file)
+        return load_plan_predictor(model, files[model.booster_file])
     for slot, file in model.booster_files.items():
         if sha256_bytes(files[file]) != model.booster_sha256[slot]:
             raise _forged("un regresor no es el del modelo", file)

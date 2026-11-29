@@ -65,6 +65,9 @@ La recomendación revisada (acta 2026-11-28-dev25-m1-resultado) era: simular 3 a
 
 - **Con 115 entradas es frágil.** En P1-N100-V01 elige 72/35/33/8 y pierde 22,8 s; el error persiste aunque P1-N095 esté en el entrenamiento, y un umbral de confianza no lo evita.
 - **Con 4 entradas no comete errores caros**, en ninguna de las 4 configuraciones. Su peor caso, 9,2 s en P3-N075-V02, es un artefacto del colapso al azar de la sección 3.5.
+  > **Corrección del 2026-11-29 (al implementar la opción A; acta `2026-11-29-dev25-m1-opcion-a-plan`, §1).** Esta frase es imprecisa:
+  > - dejando afuera cada familia, el clasificador de 4 entradas tiene de 5 a 6 errores de más de 5 s en 90 escenarios, frente a 13 del plan fijo; lo correcto es que no comete errores de más de 10 s, y el plan fijo comete 5;
+  > - además, el resultado depende de cómo se arman los árboles: con el método `exact` aparece un error de 20,5 s en P2-N050-V01, y en validación con 3 semillas empata con el plan fijo. Con `hist`, el método de este análisis, no ocurre.
 - **Más datos ayudan; más variantes, no.** En la curva de aprendizaje, con el 50, el 75 y el 100 % de las familias, la pérdida baja de 3,45 a 1,66 y a 0,63 s. En cambio, entrenar con una sola variante por familia da menos pérdida (0,73 a 0,80 s) que con las dos (1,15 s).
 
 ## 4. Afirmaciones mías que resultaron falsas o imprecisas
@@ -95,6 +98,6 @@ La recomendación revisada (acta 2026-11-28-dev25-m1-resultado) era: simular 3 a
 - Con la regla actual probablemente sería el elegido. Empata en demora (menos de 2 s de diferencia) y se equivoca menos en los verdes: unos 3,9 s frente a 5,19, según un cálculo a partir de sus elecciones en validación.
 - Solo elige entre los planes que ya ganaron, así que no propone planes nuevos.
 
-## 6. Pendiente
+## 6. Decisión
 
-Decisión del PO entre A y B.
+El PO aprobó la opción A el 2026-11-29 («sí, apruebo la opción A, comienza con el trabajo»). Plan y decisiones: acta `2026-11-29-dev25-m1-opcion-a-plan` y `docs/adr/ADR13-clasificador-de-planes.md`.

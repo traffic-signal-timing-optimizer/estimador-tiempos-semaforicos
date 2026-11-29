@@ -68,7 +68,8 @@ SHORT_HASH_CHARS = 8
 ID_HASH_CHARS = 16
 MAX_FILE_BYTES = 4 * 1024 * 1024
 ALL = "all"
-Algorithm = Literal["median", "xgboost"]
+# ``xgboost_plan``: el clasificador que elige un plan completo (ADR13, ``plan_choice.py``).
+Algorithm = Literal["median", "xgboost", "xgboost_plan"]
 
 
 class MedianModel(FrozenModel):
