@@ -59,8 +59,19 @@ PostgreSQL ya estaba instalado (17.9). Da tipos estrictos, permisos por usuario,
 
 - **El administrador de la laptop puede saltarse los permisos.** La protección es que el cambio deja rastro, no que sea imposible.
 - **D4 pendiente:** `listen_addresses` sigue en `*` y QA34 queda parcial. El riesgo lo aceptó el PO (D15) mientras la laptop siga con el uso declarado: una sola persona, en red cerrada. `pg_hba.conf` solo admite 127.0.0.1 y ::1. **Si cambian la red o el uso, se aplica D4.**
-- **Prueba inestable de reconstrucción:** falla a veces (acta de F6). Aceptada como pendiente por el PO. Se resuelve antes del próximo cambio real de base o del cierre de DEV31.
+- **Prueba inestable de reconstrucción:** fallaba a veces (acta de F6). **Resuelta el 2026-11-29** (DEV29 F1 b, commit `9e727d4`): en P8 se espera hasta 10 s a que PostgreSQL termine la conexión que el propio programa acaba de cerrar.
 - **La prueba a escala de DEV16** (carga completa y conciliación incremental) se hace con DEV16. Hasta entonces, los tiempos a esa escala son estimados.
+
+## Enmienda 2026-11-29: alcance declarado (B1)
+
+- **Aprobó el PO:** «ok ejecuta opción B» (acta `docs/actas/2026-11-29-bd-alcance-m1.md`).
+- **B1 dice ahora:** los archivos son la fuente y la base se regenera desde ellos **dentro del alcance declarado en git** (`configs/bd/alcance.json`), con la misma huella de contenido. Sin archivo de alcance, el alcance es todo `datos/`, como antes. El alcance vale solo para el `datos/` del mismo repositorio: otra carpeta de datos (pruebas, demo) se carga completa.
+- **Cómo funciona:**
+  - el alcance nombra protocolos, y el resto se deduce de lo que cita cada archivo (`src/semaforo/bd/carga/alcance.py`);
+  - cada carga registra en `control.cargas.comando` el alcance que usó, con su huella;
+  - la conciliación cuenta lo que queda fuera como «fuera del alcance declarado», no como faltante;
+  - una corrida que esté en la base sin estar en el alcance sí cuenta como sobrante.
+- **Por qué:** con 48 391 corridas, rehacer la base con todo tomaba unas 50 h de máquina. La cadena válida para la tesis (protocolo M1) tiene 19 912 corridas, unas 20 h. Lo anterior no se borra: sigue en sus archivos, en sus actas y en la base anterior (esquema 1.4.0-candidato), que la reconstrucción conserva con otro nombre.
 
 ## Cómo crece
 

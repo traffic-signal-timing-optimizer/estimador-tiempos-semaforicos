@@ -28,6 +28,7 @@ from typing import Literal, cast
 
 from psycopg import sql
 
+from semaforo.bd.carga.alcance import scoped_sources
 from semaforo.bd.carga.corridas import (
     METRIC_COLUMNS,
     cohort_rows,
@@ -37,7 +38,7 @@ from semaforo.bd.carga.corridas import (
     queue_columns,
     stop_columns,
 )
-from semaforo.bd.carga.fuentes import Sources, discover
+from semaforo.bd.carga.fuentes import Sources
 from semaforo.bd.carga.modelo import DATA_ROOT
 from semaforo.bd.conexion import CARGA, Connection
 from semaforo.bd.instantanea import Inconcluso, lectura_estable
@@ -81,6 +82,7 @@ class Coverage(FrozenModel):
     excluded_pending: int
     missing: int
     surplus: int
+    outside_scope: int = 0
     missing_keys: list[str]
     pending_keys: list[str]
     surplus_keys: list[str]
@@ -89,7 +91,7 @@ class Coverage(FrozenModel):
 class ReconcileReport(FrozenModel):
     """Resultado de ``bd conciliar`` (sin rutas de la máquina)."""
 
-    schema_version: Literal["1.1.0"] = "1.1.0"
+    schema_version: Literal["1.2.0"] = "1.2.0"
     status: Literal["equal", "different", "incomplete", "inconclusive"]
     reason: str | None
     files_checked: int
@@ -101,6 +103,7 @@ class ReconcileReport(FrozenModel):
     differences: list[Difference]
     unverified: list[Difference]
     coverage: Coverage
+    scope: dict[str, object] | None = None
 
 
 def _rows(connection: Connection, query: str, params: tuple[object, ...] = ()) -> list[Row]:
@@ -186,8 +189,14 @@ def _source_state(
     return "pending"
 
 
-def _coverage(
-    connection: Connection, workspace: Path, sources: Sources, runs: list[Row], found: _Found
+def _coverage(  # noqa: PLR0913  (todo describe la cobertura)
+    connection: Connection,
+    workspace: Path,
+    sources: Sources,
+    runs: list[Row],
+    found: _Found,
+    *,
+    outside: int = 0,
 ) -> Coverage:
     """Lo publicado frente a lo cargado, en los dos sentidos (C1.3)."""
     known = {
@@ -224,6 +233,7 @@ def _coverage(
         excluded_pending=len(buckets["pending"]),
         missing=len(buckets["missing"]),
         surplus=len(surplus),
+        outside_scope=outside,
         missing_keys=buckets["missing"][:MAX_KEYS],
         pending_keys=buckets["pending"][:MAX_KEYS],
         surplus_keys=surplus[:MAX_KEYS],
@@ -581,7 +591,8 @@ def reconcile(
         repository: la carpeta del repositorio, para revisar también las actas de los hitos.
         recompute: volver a calcular las métricas de cada corrida desde sus archivos.
     """
-    sources = discover(workspace)
+    sources, scoped = scoped_sources(workspace, repository)
+    outside = 0 if scoped is None else len(scoped.outside)
     found = _Found()
     context = load_context(workspace, sources) if recompute else None
     recomputed = 0
@@ -598,7 +609,7 @@ def reconcile(
                 "SELECT run_id, caso_id, caso_version, escenario_id, estado "
                 "FROM simulacion.corridas ORDER BY run_id",
             )
-            coverage = _coverage(connection, workspace, sources, runs, found)
+            coverage = _coverage(connection, workspace, sources, runs, found, outside=outside)
             _check_counts(connection, workspace, runs, found)
             stored = {
                 str(row["run_id"]): row
@@ -633,6 +644,7 @@ def reconcile(
             differences=[],
             unverified=[],
             coverage=coverage,
+            scope=None if scoped is None else scoped.identity(),
         )
     reason = reading.cambio
     status: Literal["equal", "different", "incomplete", "inconclusive"]
@@ -659,4 +671,5 @@ def reconcile(
         differences=found.items[:MAX_SHOWN],
         unverified=found.unverified[:MAX_SHOWN],
         coverage=coverage,
+        scope=None if scoped is None else scoped.identity(),
     )

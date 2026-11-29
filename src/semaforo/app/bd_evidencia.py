@@ -144,7 +144,8 @@ def _coverage_section(reconciled: ReconcileReport) -> Section:
     detail = (
         f"{coverage.expected} publicadas: {coverage.loaded} cargadas, "
         f"{coverage.excluded_with_decision} con decisión, {coverage.excluded_pending} pendientes, "
-        f"{coverage.missing} faltan, {coverage.surplus} sobran"
+        f"{coverage.missing} faltan, {coverage.surplus} sobran, "
+        f"{coverage.outside_scope} fuera del alcance declarado"
     )
     return _section("cobertura", "conciliar.json", 0 if complete else INTEGRITY_EXIT, detail)
 

@@ -5,13 +5,16 @@ decidido no vuelve a abrirse) y la exclusión de las corridas de DEV00, que debe
 reconstrucción sin cubrir un archivo que después cambió.
 """
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from bd_tools import scalar
+from search_tools import protocol
 from semaforo.app.bd_commands import load_exit_code, reconcile_exit_code, register_decision
+from semaforo.bd.carga.alcance import SCOPE_FILE
 from semaforo.bd.carga.motor import LoadOptions, LoadReport, load_workspace
 from semaforo.bd.conciliacion import reconcile
 from semaforo.bd.conexion import BdError
@@ -176,3 +179,66 @@ def test_a_decision_needs_a_pending_conflict_and_minutes_committed_in_git(
         _decide(workspace, repository, base, relative)
     with pytest.raises(BdError, match="no existe"):
         _decide(workspace, repository, base, "casos/no-existe/case.json")
+
+
+# --- alcance declarado (ADR12, enmienda B1; acta 2026-11-29-bd-alcance-m1) --------------------
+
+
+def _with_protocol(workspace: Path) -> str:
+    """Agrega el protocolo de prueba a ``workspace`` y devuelve su identificador."""
+    rules = protocol()
+    case_folder = next((workspace / "casos").iterdir()).name
+    folder = workspace / "derivados" / "protocolos" / case_folder
+    folder.mkdir(parents=True)
+    (folder / "protocolo.json").write_text(rules.model_dump_json(indent=2), encoding="utf-8")
+    return rules.protocol_id
+
+
+def _scope(tmp_path: Path, protocols: list[str]) -> Path:
+    repository = tmp_path  # el repositorio de workspace (tmp_path / "datos")
+    path = repository / SCOPE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = {
+        "schema_version": "1.0.0",
+        "scope_id": "alcance-prueba",
+        "protocols": protocols,
+        "reason": "prueba",
+        "acta": "docs/actas/prueba.md",
+    }
+    path.write_text(json.dumps(content), encoding="utf-8")
+    return repository
+
+
+def test_what_is_outside_the_scope_is_not_loaded_and_is_not_missing(
+    base: str, workspace: Path, tmp_path: Path
+) -> None:
+    _with_protocol(workspace)
+    repository = _scope(tmp_path, ["OTRO_PROTOCOLO"])
+    report = _load(workspace, base, repository)
+    assert load_exit_code(report) == 0
+    assert {unit.kind for unit in report.units} == {"case"}
+    assert report.scope is not None
+    assert (report.scope["id"], report.scope["fuera"]) == ("alcance-prueba", 1)
+    recorded = scalar(
+        base,
+        "SELECT comando->'alcance'->>'id' FROM control.cargas WHERE carga_id = %s",
+        (report.carga_id,),
+    )
+    assert recorded == "alcance-prueba"
+    reconciled = reconcile(workspace, database=base, repository=repository)
+    assert (reconciled.status, reconcile_exit_code(reconciled)) == ("equal", 0)
+    assert (reconciled.coverage.loaded, reconciled.coverage.outside_scope) == (1, 1)
+    assert reconciled.coverage.missing == 0
+    without = reconcile(workspace, database=base)
+    assert without.status == "incomplete"  # sin el alcance, el protocolo sí falta
+
+
+def test_the_scope_of_the_protocol_loads_it(base: str, workspace: Path, tmp_path: Path) -> None:
+    protocol_id = _with_protocol(workspace)
+    repository = _scope(tmp_path, [protocol_id])
+    report = _load(workspace, base, repository)
+    assert load_exit_code(report) == 0
+    assert {unit.kind for unit in report.units} == {"case", "protocol"}
+    reconciled = reconcile(workspace, database=base, repository=repository)
+    assert reconciled.status == "equal"
+    assert (reconciled.coverage.loaded, reconciled.coverage.outside_scope) == (2, 0)

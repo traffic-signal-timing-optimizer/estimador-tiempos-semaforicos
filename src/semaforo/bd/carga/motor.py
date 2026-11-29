@@ -31,6 +31,7 @@ from psycopg.types.json import Jsonb
 from semaforo.aprendizaje.split_store import StoredSplit, read_split
 from semaforo.bd.candado import try_exclusive
 from semaforo.bd.carga import identidad
+from semaforo.bd.carga.alcance import Scoped, scoped_sources
 from semaforo.bd.carga.aprendizaje import (
     bundle_unit,
     dataset_unit,
@@ -49,7 +50,7 @@ from semaforo.bd.carga.consultas import query_unit
 from semaforo.bd.carga.corridas import PROGRAMS, SearchRun, run_unit
 from semaforo.bd.carga.decisiones import Decision, DecisionIndex, apply_decision, decision_unit
 from semaforo.bd.carga.evaluacion import comparison_runs, comparison_unit, selection_runs
-from semaforo.bd.carga.fuentes import Source, Sources, children, discover, relative
+from semaforo.bd.carga.fuentes import Source, Sources, children, relative
 from semaforo.bd.carga.hitos import milestone_unit
 from semaforo.bd.carga.insercion import Catalog, KeyConflict, write_rows
 from semaforo.bd.carga.modelo import (
@@ -110,7 +111,7 @@ class UnitOutcome(FrozenModel):
 class LoadReport(FrozenModel):
     """Informe de una carga (no incluye rutas de la máquina)."""
 
-    schema_version: Literal["1.0.0"] = "1.0.0"
+    schema_version: Literal["1.1.0"] = "1.1.0"
     carga_id: str
     status: Literal["completed", "interrupted"]
     started_at: datetime
@@ -121,6 +122,7 @@ class LoadReport(FrozenModel):
     content_sha256: str | None
     units: list[UnitOutcome]
     notes: list[str]
+    scope: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -943,7 +945,13 @@ def _steps(run: _Run) -> None:
 # --- la carga --------------------------------------------------------------------------------
 
 
-def _start(connection: Connection, options: LoadOptions, carga_id: str, started: datetime) -> str:
+def _start(
+    connection: Connection,
+    options: LoadOptions,
+    carga_id: str,
+    started: datetime,
+    scoped: Scoped | None,
+) -> str:
     environment = capture_environment()
     commit = environment.get("commit")
     modified = environment.get("code_modified")
@@ -961,6 +969,7 @@ def _start(connection: Connection, options: LoadOptions, carga_id: str, started:
         "sueltas": options.loose_runs,
         "sin_metricas": options.without_metrics,
         "clases": None if options.kinds is None else sorted(options.kinds),
+        "alcance": None if scoped is None else scoped.identity(),
     }
     with connection.transaction():
         connection.execute(
@@ -1033,9 +1042,10 @@ def load_workspace(
         catalog = Catalog.load(connection)
         started = utc_now()
         carga_id = f"{started:%Y%m%dT%H%M%SZ}_{secrets.token_hex(4)}"
-        version = _start(connection, chosen, carga_id, started)
+        sources, scoped = scoped_sources(workspace, chosen.repository)
+        version = _start(connection, chosen, carga_id, started, scoped)
         tally = _Tally()
-        run = _Run(connection, catalog, carga_id, workspace, chosen, tally, discover(workspace))
+        run = _Run(connection, catalog, carga_id, workspace, chosen, tally, sources)
         status: Literal["completed", "interrupted"] = "interrupted"
         content: str | None = None
         try:
@@ -1068,4 +1078,5 @@ def load_workspace(
             content_sha256=content,
             units=tally.outcomes,
             notes=tally.note_lines(),
+            scope=None if scoped is None else scoped.identity(),
         )

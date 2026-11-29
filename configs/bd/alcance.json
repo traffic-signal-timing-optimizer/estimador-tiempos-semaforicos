@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0.0",
+  "scope_id": "alcance-m1-v1",
+  "protocols": ["CASO001_DEV24_M1"],
+  "reason": "La base guarda solo la cadena válida para la tesis: el protocolo M1 (motos al centro, regla 1.1.0) y lo que cita. Lo anterior (pilotos, DEV16, DEV20, DEV24 y DEV25 provisionales, diagnósticos H1 y H2) sigue en sus archivos, en sus actas y en la base anterior (esquema 1.4.0-candidato), que no se borra.",
+  "acta": "docs/actas/2026-11-29-bd-alcance-m1.md"
+}

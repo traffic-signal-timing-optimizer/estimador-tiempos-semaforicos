@@ -351,6 +351,11 @@ def _load_summary(report: LoadReport) -> str:
     lines = [f"Carga {report.carga_id}: {report.status}. Unidades: {counts}."]
     if report.content_sha256:
         lines.append(f"Huella de contenido: {report.content_sha256}")
+    if report.scope is not None:
+        lines.append(
+            f"Alcance declarado {report.scope['id']}: {report.scope['fuera']} unidades fuera "
+            "(siguen en sus archivos)."
+        )
     reasons: dict[str, int] = {}
     for unit in report.units:
         if unit.status in ("pending", "rejected", "not_loadable", "excluded"):
@@ -386,6 +391,11 @@ def _reconcile_summary(report: ReconcileReport) -> str:
         f"{coverage.excluded_pending} excluidas pendientes, {coverage.missing} faltan, "
         f"{coverage.surplus} sobran.",
     ]
+    if report.scope is not None:
+        lines.append(
+            f"Alcance declarado {report.scope['id']}: {coverage.outside_scope} unidades fuera "
+            "(no cuentan como faltantes)."
+        )
     if report.reason:
         lines.append(f"Motivo: {report.reason}")
     lines += [f"- falta: {key}" for key in coverage.missing_keys[:10]]
