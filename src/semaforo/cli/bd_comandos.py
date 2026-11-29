@@ -308,6 +308,7 @@ def add_database_commands(
         )
     for command in (
         loader,
+        metrics,
         check,
         regen,
         milestone,
@@ -632,7 +633,9 @@ def _probe(arguments: argparse.Namespace, workspace: Path) -> int:
 
 def _metrics(arguments: argparse.Namespace, workspace: Path) -> int:
     published = publish_metrics(
-        workspace, protocol_id=None if arguments.protocolo is None else str(arguments.protocolo)
+        workspace,
+        protocol_id=None if arguments.protocolo is None else str(arguments.protocolo),
+        repository=Path(arguments.repositorio),
     )
     code = 4 if published.counts["failed"] else 0
     emit(with_exit(published.model_dump(mode="json"), code))

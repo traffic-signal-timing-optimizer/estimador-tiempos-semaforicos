@@ -12,11 +12,13 @@ protocolos que entran; el resto se deduce de los archivos, siguiendo lo que cada
 - **entrenamiento:** si es de un conjunto de aprendizaje del alcance;
 - **paquete:** si es de un entrenamiento del alcance;
 - **consulta:** si respondió con un paquete del alcance;
-- **partición:** si la usa un conjunto de aprendizaje o una selección del alcance;
-- **conjunto de escenarios:** si es el de una partición del alcance;
+- **conjunto de escenarios:** si es el de una partición que usa un conjunto de aprendizaje o una
+  selección del alcance, o si tiene un escenario (nombre y huella) que buscó una búsqueda del
+  alcance;
+- **partición:** si es la de un conjunto de escenarios del alcance;
 - **comparadores:** si su escenario está en un conjunto de escenarios del alcance;
 - **decisión:** si decide sobre un archivo principal de una unidad del alcance;
-- **escenario escrito a mano:** nunca (solo se cargan como preliminares).
+- **escenario escrito a mano:** si lo buscó una búsqueda del alcance (nombre y huella).
 
 **Lo que no se puede leer no se oculta:** queda en el alcance, y el cargador dice por qué no
 entra. Lo que queda fuera no se borra: sigue en sus archivos, y la conciliación lo cuenta como
@@ -27,10 +29,10 @@ El alcance describe solo la carpeta ``datos/`` de **su propio repositorio**. Par
 """
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import Field, ValidationError
 
@@ -41,14 +43,17 @@ from semaforo.aprendizaje.split_store import read_split
 from semaforo.aprendizaje.train import TrainingManifest
 from semaforo.bd.carga.evaluacion import comparison_runs, selection_runs
 from semaforo.bd.carga.fuentes import Source, Sources, discover
+from semaforo.bd.carga.identidad import scenario_sha
 from semaforo.bd.carga.modelo import CargaError
 from semaforo.bd.carga.referencias import read_trace, trace_runs
-from semaforo.datos.scenario_set import ScenarioSetManifest
+from semaforo.datos.scenario_set import read_scenario_set
 from semaforo.dominio.base_model import FrozenModel
+from semaforo.dominio.case import Case
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.estimacion.store import read_query
 from semaforo.evaluacion.comparison_store import read_comparison
 from semaforo.referencias.comparators import ComparatorsManifest
+from semaforo.simulacion.demand_inputs import read_scenario
 from semaforo.trazabilidad.hashing import sha256_bytes
 
 __all__ = ["SCOPE_FILE", "Scope", "Scoped", "apply_scope", "read_scope", "scoped_sources"]
@@ -125,6 +130,20 @@ def _same_folder(first: Path, second: Path) -> bool:
         return False
 
 
+def _field(data: object, name: str) -> object:
+    return cast("Mapping[str, object]", data).get(name) if isinstance(data, dict) else None
+
+
+def _searched_scenario(trace: Mapping[str, object]) -> tuple[str, str] | None:
+    """El escenario de una traza de búsqueda (nombre y huella), si la traza la guardó."""
+    identity = trace.get("identity")
+    name = _field(identity, "scenario_id")
+    sha = _field(_field(identity, "inputs"), "scenario_sha256")
+    if isinstance(name, str) and isinstance(sha, str):
+        return name, sha
+    return None
+
+
 def _read[T](read: Callable[[], T]) -> T | None:
     """Lo leído, o ``None`` si no se puede leer (entonces la unidad queda en el alcance)."""
     try:
@@ -144,6 +163,7 @@ class _Resolver:
         self.splits: set[str] = set()
         self.set_contents: set[str] = set()
         self.scenarios: set[str] = set()
+        self.searched: set[tuple[str, str]] = set()
         self.trainings: set[str] = set()
         self.models: set[str] = set()
 
@@ -181,6 +201,9 @@ class _Resolver:
             if inside:
                 found = _read(lambda t=trace: trace_runs(t))
                 self.runs |= set(found or {})
+                searched = _searched_scenario(trace.trace)
+                if searched is not None:
+                    self.searched.add(searched)
             self.keep(source, inside)
 
     def datasets_(self) -> None:
@@ -259,29 +282,72 @@ class _Resolver:
             self.keep(source, stored.response.model_id in self.models)
 
     def splits_(self) -> None:
-        for source in self.of("split"):
-            stored = _read(lambda s=source: read_split(self.path(s.folder)))
-            if stored is None:
-                self.keep(source, None)
-                continue
-            inside = stored.manifest.split_id in self.splits
-            if inside:
+        """Las particiones de los conjuntos y selecciones del alcance, y luego las de cada
+        conjunto de escenarios que entra (un conjunto se carga con su partición)."""
+        stored_splits = [
+            (source, _read(lambda s=source: read_split(self.path(s.folder))))
+            for source in self.of("split")
+        ]
+        for _, stored in stored_splits:
+            if stored is not None and stored.manifest.split_id in self.splits:
                 self.set_contents.add(stored.manifest.scenario_set_content_id)
-            self.keep(source, inside)
+        self.scenario_sets()
+        for source, stored in stored_splits:
+            self.keep(
+                source,
+                None
+                if stored is None
+                else stored.manifest.scenario_set_content_id in self.set_contents,
+            )
 
     def scenario_sets(self) -> None:
+        """Los conjuntos de una partición del alcance o con un escenario que buscó una búsqueda
+        del alcance (por nombre y huella: dos conjuntos pueden repetir un nombre)."""
         for source in self.of("scenario_set"):
-            manifest = _read(
-                lambda s=source: ScenarioSetManifest.model_validate_json(
-                    self.path(s.main).read_bytes()
-                )
-            )
-            if manifest is None:
+            published = _read(lambda s=source: read_scenario_set(self.path(s.folder)))
+            if published is None:
                 self.keep(source, None)
                 continue
-            inside = manifest.content_id in self.set_contents
+            content = published.manifest.content_id
+            pairs = {
+                (scenario.scenario_id, scenario_sha(scenario)) for scenario in published.scenarios
+            }
+            inside = content in self.set_contents or bool(pairs & self.searched)
             if inside:
-                self.scenarios |= {entry.scenario_id for entry in manifest.scenarios}
+                self.set_contents.add(content)
+                self.scenarios |= {name for name, _ in pairs}
+            self.keep(source, inside)
+
+    def hand_scenarios(self) -> None:
+        """Un escenario escrito a mano entra si lo buscó una búsqueda del alcance."""
+        cases = {
+            (case.case_id, case.case_version): case
+            for source in self.of("case")
+            if (
+                case := _read(
+                    lambda s=source: Case.model_validate_json(self.path(s.main).read_bytes())
+                )
+            )
+            is not None
+        }
+        for source in self.of("scenario"):
+            raw = _read(lambda s=source: self.json(s.main))
+            case = (
+                None
+                if raw is None
+                else cases.get((str(raw.get("case_id")), str(raw.get("case_version"))))
+            )
+            scenario = (
+                None
+                if case is None
+                else _read(lambda s=source, c=case: read_scenario(self.path(s.main), c))
+            )
+            if scenario is None:
+                self.keep(source, None)
+                continue
+            inside = (scenario.scenario_id, scenario_sha(scenario)) in self.searched
+            if inside:
+                self.scenarios.add(scenario.scenario_id)
             self.keep(source, inside)
 
     def comparators(self) -> None:
@@ -326,7 +392,7 @@ class _Resolver:
         self.bundles()
         self.queries()
         self.splits_()
-        self.scenario_sets()
+        self.hand_scenarios()
         self.comparators()
         self.runs_()
         self.decisions()

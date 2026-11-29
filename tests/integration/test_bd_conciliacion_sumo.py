@@ -316,3 +316,29 @@ def test_qa33_a_metrics_folder_that_was_altered_is_reported_instead_of_stopping(
     items = _items(workspace, base)
     assert (run_id, "métricas publicadas") in items
     assert (METRICS_FILE, "tamaño") in items
+
+
+def _scope(repository: Path, protocols: list[str]) -> None:
+    path = repository / "configs" / "bd" / "alcance.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = {
+        "scope_id": "alcance-prueba",
+        "protocols": protocols,
+        "reason": "prueba",
+        "acta": "docs/actas/prueba.md",
+    }
+    path.write_text(json.dumps(content), encoding="utf-8")
+
+
+def test_the_metrics_are_published_only_for_the_runs_in_the_declared_scope(
+    cargable: Loadable, tmp_path: Path
+) -> None:
+    """ADR12, enmienda B1: con un alcance, solo se miden las corridas que entran."""
+    workspace = copy_workspace(cargable.workspace, tmp_path / "datos")
+    remove_tree(workspace / "derivados" / "metricas")
+    _scope(tmp_path, ["OTRO_PROTOCOLO"])
+    outside = publish_metrics(workspace, repository=tmp_path)
+    assert outside.counts == {"published": 0, "already": 0, "skipped": 0, "failed": 0}
+    _scope(tmp_path, [cargable.protocol_id])
+    inside = publish_metrics(workspace, repository=tmp_path)
+    assert inside.counts["published"] == len(cargable.runs)

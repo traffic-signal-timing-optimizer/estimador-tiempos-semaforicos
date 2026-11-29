@@ -14,6 +14,7 @@ import psycopg
 from psycopg import sql
 
 from semaforo.bd.acceso import NetworkReport, network_report
+from semaforo.bd.carga.alcance import scoped_sources
 from semaforo.bd.carga.decisiones import (
     Decision,
     DecisionKind,
@@ -612,9 +613,17 @@ def backup_database(folder: Path, *, database: str | None = None) -> BackupRepor
 # --- métricas y conciliación (F4) ------------------------------------------------------------
 
 
-def publish_metrics(workspace: Path, *, protocol_id: str | None = None) -> MetricsReport:
-    """``bd metricas``: calcula y publica las métricas de las corridas que todavía no las tienen."""
-    return publish_missing(workspace, protocol_id=protocol_id)
+def publish_metrics(
+    workspace: Path, *, protocol_id: str | None = None, repository: Path | None = None
+) -> MetricsReport:
+    """``bd metricas``: calcula y publica las métricas de las corridas que todavía no las tienen.
+
+    Si ``repository`` declara un alcance para este ``workspace``, solo las de ese alcance.
+    """
+    sources, scoped = scoped_sources(workspace, repository)
+    return publish_missing(
+        workspace, protocol_id=protocol_id, sources=None if scoped is None else sources
+    )
 
 
 def reconcile_database(

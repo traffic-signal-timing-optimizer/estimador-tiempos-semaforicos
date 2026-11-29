@@ -304,14 +304,21 @@ def _measure(context: ProtocolContext, run_id: str, preferred: str | None) -> Me
     return _outcome(run_id, "published", protocol.protocol_id, None)
 
 
-def publish_missing(workspace: Path, *, protocol_id: str | None = None) -> MetricsReport:
+def publish_missing(
+    workspace: Path, *, protocol_id: str | None = None, sources: Sources | None = None
+) -> MetricsReport:
     """Calcula y publica las métricas de cada corrida de ``workspace`` que todavía no las tiene.
 
-    Una corrida que no se puede medir no detiene a las demás: queda en el informe con su motivo.
+    Con ``sources`` (lo publicado dentro del alcance declarado, ADR12 enmienda B1) solo mide las
+    corridas de esa lista. Una corrida que no se puede medir no detiene a las demás: queda en el
+    informe con su motivo.
     """
-    context = load_context(workspace)
+    context = load_context(workspace, sources)
+    names = None if sources is None else {source.name for source in sources.of("run")}
     outcomes = [
-        _measure(context, folder.name, protocol_id) for folder in children(workspace / RUNS)
+        _measure(context, folder.name, protocol_id)
+        for folder in children(workspace / RUNS)
+        if names is None or folder.name in names
     ]
     counts = {
         status: sum(1 for o in outcomes if o.status == status)

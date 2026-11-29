@@ -23,7 +23,7 @@ Escrito para: el Product Owner y el equipo técnico. Explica por qué la base nu
   - las corridas entran si las cita una búsqueda, una selección o una comparación del protocolo;
   - los entrenamientos, si son del conjunto de aprendizaje del protocolo;
   - los paquetes, si son de esos entrenamientos;
-  - la partición y el conjunto de escenarios, si los usa ese conjunto de aprendizaje.
+  - el conjunto de escenarios, si lo usa ese conjunto de aprendizaje o si tiene un escenario (nombre y huella) que buscó una búsqueda del protocolo; la partición viene con su conjunto. Esta segunda vía, y la misma regla para los escenarios escritos a mano, se agregaron cuando una prueba con SUMO mostró que un protocolo con búsquedas y sin conjunto de aprendizaje quedaba sin escenarios. A M1 no le cambia nada.
 - **Lo que no se puede leer queda dentro,** para que la carga diga por qué no entra.
 - **Solo vale para el `datos/` de este repositorio.** Otra carpeta de datos (las pruebas, la demo del asesor) se carga completa, como antes. Esto se agregó porque la primera batería de pruebas mostró que, sin esa regla, el alcance real también filtraba los datos de prueba.
 - **La prueba final (DEV26)** usa este mismo protocolo, así que su comparación y sus corridas entran solas.
@@ -52,9 +52,17 @@ Escrito para: el Product Owner y el equipo técnico. Explica por qué la base nu
   - lo que queda fuera no se carga, la carga registra su alcance y la conciliación da «coincide» con lo de fuera contado aparte;
   - sin el alcance, la misma base sale incompleta.
 
-## 5. Lo que sigue
+## 5. Paso que faltaba en el estimado: las métricas
 
-1. Preparar la candidata con `bd reconstruir preparar`: unas 13 h.
-2. Presentar las tres huellas al PO.
-3. Cambiar las bases y verificar: unas 7 h.
-4. Hitos y prueba final (DEV26).
+- **El problema:** ninguna de las 19 912 corridas M1 tiene sus métricas publicadas (`bd metricas`), y la carga las exige. Es igual con A o con B.
+- **El costo:** la vez anterior este paso tomó unas 7½ h para unas 19 000 corridas.
+- **Lo que se cambió:** `bd metricas` ahora respeta el alcance, así que no mide las 2 080 corridas de diagnóstico que quedan fuera. Se corre con `--protocolo CASO001_DEV24_M1`, porque varios protocolos comparten la zona de medición.
+- **Prueba nueva con SUMO:** con otro protocolo no mide ninguna corrida, y con el protocolo de los datos mide las cuatro.
+
+## 6. Lo que sigue
+
+1. Publicar las métricas de M1: unas 8 h.
+2. Preparar la candidata con `bd reconstruir preparar`: unas 13 h.
+3. Presentar las tres huellas al PO.
+4. Cambiar las bases y verificar: unas 7 h.
+5. Hitos y prueba final (DEV26).
