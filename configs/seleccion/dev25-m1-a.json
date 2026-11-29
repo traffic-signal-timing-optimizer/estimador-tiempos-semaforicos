@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "case_dir": "casos/caso-001",
+  "adjust_order": "casos/caso-001/orden_de_ajuste.json",
+  "protocol": "derivados/protocolos/caso-001/dev24-m1.json",
+  "scenarios": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios",
+  "routes": "escenarios/caso-001/rutas.json",
+  "vehicle_types": "escenarios/caso-001/tipos-m1.json",
+  "current_program": "derivados/programas/caso-001/20261031T041338Z_63437585",
+  "sumo_options": {
+    "collision.check-junctions": true,
+    "lateral-resolution": 0.8
+  },
+  "selection_rule": "selection-1.1.0",
+  "candidates": {
+    "median": "derivados/entrenamientos/caso-001/20261129T023623Z_7e6b4f35",
+    "xgboost": "derivados/entrenamientos/caso-001/20261129T023632Z_2428b0fd",
+    "xgboost_plan": "derivados/entrenamientos/caso-001/20261129T174942Z_3940b60d"
+  },
+  "journal": "evidencia/dev25-m1-a/bitacora.jsonl"
+}
