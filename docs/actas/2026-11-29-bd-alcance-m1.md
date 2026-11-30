@@ -66,3 +66,24 @@ Escrito para: el Product Owner y el equipo técnico. Explica por qué la base nu
 3. Presentar las tres huellas al PO.
 4. Cambiar las bases y verificar: unas 7 h.
 5. Hitos y prueba final (DEV26).
+
+## 7. Resultado (2026-11-30)
+
+Registros en `datos/reportes/bd/m1-20261129/`.
+
+| Paso | Tiempo de máquina | Resultado |
+|---|---|---|
+| Métricas de M1 (`bd metricas`) | 7 h 17 min | 19 912 publicadas, ninguna con error |
+| Preparar (`bd reconstruir preparar`, P0 a P5 y P7) | 13 h 37 min | Todo ok: 20 036 unidades cargadas, la conciliación coincide, la regeneración da la misma huella y el respaldo restaurado coincide |
+| Pruebas de la base (P6, `pytest -m bd` en bases desechables) | 7 min | 166 de 166 |
+| Cambiar (`bd reconstruir cambiar`, P6 a P9) | 20 min | La base nueva está en uso y sus tres huellas coinciden con las aprobadas |
+
+- **Huellas que aprobó el PO** («apruebo las huellas»):
+  - esquema: `sql-928a8611260bb1fb`;
+  - contenido: `94f9c1a9547832a79413cb0ed49150261442c673d576a1826d77f69918e57ec6`;
+  - reglas: `1686e857b4ab581e0814a5b4471b18690a78b9475c8e9b45ddfec3b7577371ef`.
+- **Dónde quedaron:**
+  - las huellas, en `docs/bd/huellas.json`;
+  - el respaldo, en `respaldos/sql-928a8611260bb1fb/20261130T191920Z.dump` (766 MB).
+- **La base anterior** (esquema 1.4.0-candidato, con todo `datos/`) quedó como `semaforo_anterior_20261130203046`. Sigue también `semaforo_anterior_20261127014017`. **No se borra ninguna sin el OK del PO.**
+- **Las estimaciones fueron conservadoras:** se calcularon unas 27 h en total y la máquina tomó unas 21 h. Lo que más se alejó fue el cambio: se estimaron unas 7 h y tomó 20 min.
