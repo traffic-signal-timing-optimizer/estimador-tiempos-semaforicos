@@ -133,7 +133,7 @@ def _coverage(workspace: Path, comparison_folder: Path) -> dict[str, int]:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition(chr(10))[0])
     parser.add_argument("--comparison", type=Path, default=DEFAULT, help="carpeta publicada")
     folder = parser.parse_args().comparison.resolve()
     comparison = _load(folder / "comparacion.json")
