@@ -320,10 +320,12 @@ def _setup(
     scenarios = _path(workspace, config.scenarios)
     validation = [row.scenario_id for row in dataset.rows_of("validation")]
     case_dir = _path(workspace, config.case_dir)
+    if case.network is None:
+        raise _bad("el caso no tiene red", "case_dir")
     return ValidationSetup(
         case=case,
         case_dir=case_dir,
-        network_map=build_network_map(case_dir / "osm.net.xml.gz", case),
+        network_map=build_network_map(case_dir / case.network.path, case),
         scenarios={sid: read_scenario(scenarios / f"{sid}.json", case) for sid in validation},
         routes=read_routes(_path(workspace, config.routes)),
         vehicle_types=read_vehicle_types(_path(workspace, config.vehicle_types)),

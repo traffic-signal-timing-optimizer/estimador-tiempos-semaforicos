@@ -1,0 +1,233 @@
+{
+  "schema_version": "1.0.0",
+  "experiment_id": "DEV26-FINAL",
+  "kind": "final",
+  "description": "Prueba final de DEV26 (E1 a E6, acta 2026-11-29): el clasificador de planes de la selección M1, sin reentrenar, frente al plan vigente y la mediana (principales), y la búsqueda, Webster (webster-solapes-v1, provisional) y XGBoost por tramo (exploratorio), en los 22 escenarios de prueba con las semillas finales. Datos sintéticos; decidido por el PO y Claude, sin asesor.",
+  "case_file": "casos/caso-001/case.json",
+  "protocol_id": "CASO001_DEV24_M1",
+  "protocol_sha256": "884f9c2eb043ee08401bd4bd2729d9bdc2d14d0d9e1f6c48ec18d010c95bb7a0",
+  "split_folder": "derivados/particiones/caso-001/da718bd47f338f99",
+  "dataset_folder": "derivados/conjuntos/caso-001/20261129T023618Z_9cd204ac",
+  "routes_file": "escenarios/caso-001/rutas.json",
+  "vehicle_types_file": "escenarios/caso-001/tipos-m1.json",
+  "current_program": "derivados/programas/caso-001/20261031T041338Z_63437585",
+  "webster_parameters_from": "derivados/comparadores/caso-001/20261105T141416Z_24543b7d",
+  "bundles": {
+    "model": "derivados/paquetes/caso-001/20261129T182158Z_20b1473b",
+    "median": "derivados/paquetes/caso-001/20261129T030800Z_8d2f2caa",
+    "xgboost": "derivados/paquetes/caso-001/20261129T030803Z_cb09d022"
+  },
+  "trainings": {
+    "model": "derivados/entrenamientos/caso-001/20261129T174942Z_3940b60d",
+    "median": "derivados/entrenamientos/caso-001/20261129T023623Z_7e6b4f35",
+    "xgboost": "derivados/entrenamientos/caso-001/20261129T023632Z_2428b0fd"
+  },
+  "selection_rule": "selection-1.1.0",
+  "sumo_options": {
+    "collision.check-junctions": true,
+    "lateral-resolution": 0.8
+  },
+  "scenarios": [
+    {
+      "scenario_id": "P1-N055-V01-S01",
+      "family_id": "P1-N055",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P1-N055-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T212857Z_6f116fa3"
+    },
+    {
+      "scenario_id": "P1-N055-V02-S01",
+      "family_id": "P1-N055",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P1-N055-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T214948Z_69cc05e1"
+    },
+    {
+      "scenario_id": "P1-N070-V01-S01",
+      "family_id": "P1-N070",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P1-N070-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T215853Z_3033e3ad"
+    },
+    {
+      "scenario_id": "P1-N070-V02-S01",
+      "family_id": "P1-N070",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P1-N070-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T224822Z_86d05f50"
+    },
+    {
+      "scenario_id": "P2-N035-V01-S01",
+      "family_id": "P2-N035",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N035-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T213431Z_ead38045"
+    },
+    {
+      "scenario_id": "P2-N035-V02-S01",
+      "family_id": "P2-N035",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N035-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T205408Z_e4d4c2f1"
+    },
+    {
+      "scenario_id": "P2-N055-V01-S01",
+      "family_id": "P2-N055",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N055-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T211642Z_dfb8efd8"
+    },
+    {
+      "scenario_id": "P2-N055-V02-S01",
+      "family_id": "P2-N055",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N055-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T195829Z_67c3659d"
+    },
+    {
+      "scenario_id": "P2-N090-V01-S01",
+      "family_id": "P2-N090",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N090-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T202829Z_117140cf"
+    },
+    {
+      "scenario_id": "P2-N090-V02-S01",
+      "family_id": "P2-N090",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P2-N090-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T191622Z_5064bee3"
+    },
+    {
+      "scenario_id": "P3-N070-V01-S01",
+      "family_id": "P3-N070",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N070-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T214221Z_94a96bef"
+    },
+    {
+      "scenario_id": "P3-N070-V02-S01",
+      "family_id": "P3-N070",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N070-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T222457Z_351f1b3a"
+    },
+    {
+      "scenario_id": "P3-N095-V01-S01",
+      "family_id": "P3-N095",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N095-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T223735Z_16651724"
+    },
+    {
+      "scenario_id": "P3-N095-V02-S01",
+      "family_id": "P3-N095",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N095-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T193104Z_39803140"
+    },
+    {
+      "scenario_id": "P3-N100-V01-S01",
+      "family_id": "P3-N100",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N100-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T210702Z_739a3587"
+    },
+    {
+      "scenario_id": "P3-N100-V02-S01",
+      "family_id": "P3-N100",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P3-N100-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T201202Z_262d30a1"
+    },
+    {
+      "scenario_id": "P4-N035-V01-S01",
+      "family_id": "P4-N035",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N035-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T193819Z_0c86dd5f"
+    },
+    {
+      "scenario_id": "P4-N035-V02-S01",
+      "family_id": "P4-N035",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N035-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T212226Z_f9189595"
+    },
+    {
+      "scenario_id": "P4-N050-V01-S01",
+      "family_id": "P4-N050",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N050-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T195102Z_f1a52b88"
+    },
+    {
+      "scenario_id": "P4-N050-V02-S01",
+      "family_id": "P4-N050",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N050-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T194433Z_faa9591c"
+    },
+    {
+      "scenario_id": "P4-N100-V01-S01",
+      "family_id": "P4-N100",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N100-V01-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T221411Z_ae9d16ec"
+    },
+    {
+      "scenario_id": "P4-N100-V02-S01",
+      "family_id": "P4-N100",
+      "role": "validation",
+      "scenario_file": "derivados/escenarios/caso-001/20261123T070153Z_da718bd4/escenarios/P4-N100-V02-S01.json",
+      "label_folder": "derivados/referencias/caso-001/20261128T204558Z_18156288"
+    }
+  ],
+  "seeds": [
+    3001,
+    3002,
+    3003,
+    3004,
+    3005,
+    3006,
+    3007,
+    3008,
+    3009,
+    3010,
+    3011,
+    3012,
+    3013
+  ],
+  "tolerances": {
+    "delay": 2.0,
+    "queue": 0.0,
+    "stops": 0.0
+  },
+  "bootstrap": {
+    "level": 0.95,
+    "replicates": 2000,
+    "seed": 26
+  },
+  "pairs": [
+    [
+      "model",
+      "current_plan"
+    ],
+    [
+      "model",
+      "median"
+    ],
+    [
+      "model",
+      "search"
+    ],
+    [
+      "model",
+      "webster"
+    ],
+    [
+      "model",
+      "xgboost"
+    ]
+  ]
+}

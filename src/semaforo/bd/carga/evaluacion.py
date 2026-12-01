@@ -17,21 +17,27 @@ Espera a que estén cargadas sus corridas, sus consultas, sus etiquetas, su prot
 escenarios: una comparación no se carga a medias.
 
 ``comparison_runs`` y ``selection_runs`` dicen a qué etapa pertenece cada corrida que una
-comparación (``development_comparison``) o la validación de DEV16 (``model_validation``, E3 de
-DEV16 F4) usaron, con su protocolo, su semilla y su plan, como la traza de una búsqueda.
+comparación (``development_comparison``, o ``final`` en la prueba final de DEV26) o la validación
+de DEV16 (``model_validation``, E3 de DEV16 F4) usaron, con su protocolo, su semilla y su plan,
+como la traza de una búsqueda.
+
+Un experimento **final** nombra además su partición y la selección que eligió su modelo (regla
+``final_completo`` de la tabla): salen del contrato del paquete del modelo (partición y
+entrenamiento) y de la única selección publicada cuyo ganador es de ese entrenamiento.
 """
 
 from collections.abc import Mapping
 from pathlib import Path
 
-from semaforo.aprendizaje.model_selection import plan_key, read_selection
+from semaforo.aprendizaje.bundle import MODEL_MANIFEST_FILE, BundleManifest, ModelManifest
+from semaforo.aprendizaje.model_selection import SELECTIONS, plan_key, read_selection
 from semaforo.bd.carga import identidad
 from semaforo.bd.carga.corridas import SearchRun, entorno_row
 from semaforo.bd.carga.modelo import DATA_ROOT, CargaError, FileRecord, Row, Unit, read_file
 from semaforo.bd.carga.planes import add_plan
 from semaforo.dominio.case import Case
 from semaforo.dominio.errors import ErrorCode
-from semaforo.estimacion.store import read_query
+from semaforo.estimacion.store import StoredQuery, read_query
 from semaforo.evaluacion.compare import TOTAL, PairedSummary
 from semaforo.evaluacion.comparison_store import (
     CONTENT_FILE,
@@ -44,6 +50,7 @@ from semaforo.evaluacion.comparison_store import (
 from semaforo.evaluacion.plan_error import PlanErrorSummary
 
 __all__ = [
+    "FINAL_STAGE",
     "MODEL_VALIDATION",
     "STAGE",
     "comparison_runs",
@@ -54,6 +61,8 @@ __all__ = [
 ]
 
 STAGE = "development_comparison"
+FINAL_STAGE = "final"
+BUNDLE_MANIFEST = "manifiesto.json"
 MODEL_VALIDATION = "model_validation"
 QUERY_ALTERNATIVES = frozenset({"model", "xgboost", "median"})
 COST_TYPES = {"model": "training", "xgboost": "training", "median": "training", "search": "search"}
@@ -86,7 +95,7 @@ def comparison_runs(workspace: Path, folder: str) -> dict[str, SearchRun]:
             )
         found[run.run_id] = SearchRun(
             search_id=experiment_id_of(stored),
-            stage=STAGE,
+            stage=FINAL_STAGE if content.kind == "final" else STAGE,
             protocol_id=content.protocol_id,
             seed=run.seed,
             durations_s=durations,
@@ -205,12 +214,65 @@ def _files(workspace: Path, stored: StoredComparison, folder: str) -> dict[str, 
     return records
 
 
-def _model_id(workspace: Path, stored: StoredComparison) -> str | None:
-    """El paquete del estimador: el de su primera consulta publicada."""
+def _model_query(workspace: Path, stored: StoredComparison) -> StoredQuery | None:
+    """La primera consulta publicada del estimador."""
     for request_id, folder in sorted(stored.trace.queries.items()):
         if request_id.endswith("-model") and folder:
-            return read_query(workspace / folder).manifest.bundle_id
+            return read_query(workspace / folder)
     return None
+
+
+def _model_id(workspace: Path, stored: StoredComparison) -> str | None:
+    """El paquete del estimador: el de su primera consulta publicada."""
+    query = _model_query(workspace, stored)
+    return None if query is None else query.manifest.bundle_id
+
+
+def _final_links(workspace: Path, stored: StoredComparison, folder: str) -> tuple[str, str]:
+    """La partición del modelo de una comparación final y la selección que lo eligió.
+
+    Raises:
+        CargaError: si no hay consulta del estimador o no hay exactamente una selección cuyo
+            ganador sea del entrenamiento del paquete, en su misma partición.
+    """
+    query = _model_query(workspace, stored)
+    if query is None:
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA, "la comparación final no consultó al modelo", folder
+        )
+    bundle = query.manifest.bundle_folder
+    manifest, data = read_file(workspace, DATA_ROOT, f"{bundle}/{BUNDLE_MANIFEST}", "manifest")
+    listed = BundleManifest.model_validate_json(data)
+    _, contract_data = read_file(
+        workspace,
+        DATA_ROOT,
+        f"{bundle}/{MODEL_MANIFEST_FILE}",
+        "model_manifest",
+        expected=listed.files[MODEL_MANIFEST_FILE],
+        manifest=manifest.artifact_id,
+    )
+    contract = ModelManifest.model_validate_json(contract_data)
+    found: list[str] = []
+    root = workspace / SELECTIONS / stored.content.case_id
+    for candidate in sorted(root.iterdir()) if root.is_dir() else []:
+        selection = read_selection(candidate).selection
+        winner = next(
+            (c for c in selection.candidates if c.model_id == selection.winner_model_id), None
+        )
+        if (
+            winner is not None
+            and winner.training_id == contract.training_run_id
+            and selection.split_id == contract.split_id
+        ):
+            found.append(selection.selection_id)
+    if len(found) != 1:
+        raise CargaError(
+            ErrorCode.INPUT_SCHEMA,
+            f"la comparación final necesita una sola selección del entrenamiento "
+            f"{contract.training_run_id}; hay {len(found)}",
+            folder,
+        )
+    return contract.split_id, found[0]
 
 
 def _cost_rows(
@@ -322,6 +384,14 @@ def comparison_unit(  # noqa: PLR0912, PLR0915  (la comparación reúne todas su
     model_id = _model_id(workspace, stored)
     if model_id is not None:
         unit.need("aprendizaje.modelos", {"modelo_id": model_id}, f"falta el modelo {model_id}")
+    split_id = selection_id = None
+    if manifest.kind == "final":
+        split_id, selection_id = _final_links(workspace, stored, folder)
+        unit.need(
+            "aprendizaje.seleccion",
+            {"seleccion_id": selection_id},
+            f"falta la selección {selection_id}",
+        )
     version = manifest.environment.get("commit", "no registrado")
     unit.add(
         "evaluacion.experimentos",
@@ -334,9 +404,9 @@ def comparison_unit(  # noqa: PLR0912, PLR0915  (la comparación reúne todas su
             "caso_id": content.case_id,
             "caso_version": content.case_version,
             "protocolo_id": content.protocol_id,
-            "particion_id": None,
+            "particion_id": split_id,
             "modelo_id": model_id,
-            "seleccion_id": None,
+            "seleccion_id": selection_id,
             "alternativas": sorted({plan.alternative for plan in content.plans}),
             "semillas": list(content.seeds),
             "regla_seleccion": content.selection_rule,

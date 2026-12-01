@@ -2,7 +2,7 @@ Escrito para: el Product Owner (revisión del diseño), el asesor y el jurado (q
 
 # Diccionario de datos de la base «semaforo»
 
-Versión 1.5.0-candidato del 2026-11-29. Motor: PostgreSQL 17.9. Estado: candidato de DEV25-M1 (admite el clasificador de planes de ADR13 en entrenamientos y modelos; sobre 1.4.0-candidato, que agregó la huella del contenido a la clave de escenario y de familia); espera la aprobación de las tres huellas.
+Versión 1.6.0-candidato del 2026-11-30. Motor: PostgreSQL 17.9. Estado: candidato de DEV26 (el hito congela el protocolo cargado con la huella de su archivo, aunque sea un borrador; el modelo congelado puede ser el paquete del entrenamiento que ganó la selección; sobre 1.5.0-candidato, que admitió el clasificador de planes de ADR13); espera la aprobación de las tres huellas.
 
 **Archivo generado** por `scripts/bd_esquema.py` desde `docs/bd/esquema.toml`. No se edita a mano: se cambia el esquema y se vuelve a generar.
 
@@ -64,7 +64,7 @@ La zona (desarrollo o prueba) no se guarda en cada fila: se deduce de la partici
 | control.escenario_visible(escenario_id) | función | Filtro explícito de las vistas del panel: excluye los escenarios de prueba cerrada aun cuando la vista lea con permisos del dueño. |
 | control.archivo_visible(artefacto_id) | función | Un archivo global es visible; uno de escenarios exige enlaces y que todos estén abiertos; uno de alcance desconocido queda oculto. La misma regla ciega el archivo y sus enlaces, para no revelar la ruta por artefacto_id. |
 | control.bloquear_cambios() | disparador | Rechaza UPDATE y DELETE en todas las tablas, salvo las dos excepciones declaradas (cierre de una carga y decisión de un conflicto). |
-| control.validar_hito() | disparador | Exige el orden de los hitos: protocolo y partición congelados antes que el modelo; modelo congelado antes de abrir la prueba. |
+| control.validar_hito() | disparador | Exige el orden de los hitos: protocolo y partición congelados antes que el modelo; modelo congelado antes de abrir la prueba. El protocolo se congela con la huella de su archivo cargado (un borrador también: DEV26); el modelo congelado es el ganador de su selección o el paquete de su mismo entrenamiento. |
 | experimento.validar_asignacion() | disparador | Una familia completa va a una sola partición y asignación; un escenario cargado como preliminar no puede pasar a «test». |
 | simulacion.validar_corrida() | disparador | La etapa «final» solo en escenarios asignados a «test»; la semilla debe pertenecer a la etapa del protocolo. |
 | simulacion.validar_cola() | disparador | Cada acceso de la cola tiene un valor por paso de la serie de su corrida (las tres listas con la misma longitud); si no, se rechaza con SM006. |

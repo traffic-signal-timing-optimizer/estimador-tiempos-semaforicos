@@ -8,7 +8,7 @@ lleva contraseñas ni rutas de la máquina.
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import psycopg
 from psycopg import sql
@@ -63,8 +63,10 @@ from semaforo.bd.verificacion import (
     root_fingerprints,
     write_fingerprints,
 )
+from semaforo.caso.json_input import read_json
 from semaforo.dominio.base_model import FrozenModel
 from semaforo.dominio.errors import DomainError, ErrorCode
+from semaforo.dominio.protocol import parse_protocol
 from semaforo.simulacion.herramientas import git_output
 from semaforo.trazabilidad.hashing import sha256_file
 from semaforo.trazabilidad.paths import check_relative_path
@@ -466,6 +468,32 @@ def _committed_minutes(repository: Path, acta: str) -> str:
     return commit
 
 
+def _check_freezable(workspace: Path, connection: Connection, protocol_id: str) -> None:
+    """Un protocolo se congela por hito si, leído como congelado, cumple el contrato (DEV26).
+
+    Así un borrador del experimento principal no se congela con criterios sin resolver.
+    """
+    found = connection.execute(
+        "SELECT a.ruta_relativa FROM experimento.protocolos AS p "
+        "JOIN control.artefactos AS a ON a.artefacto_id = p.artefacto_id "
+        "WHERE p.protocolo_id = %s AND a.raiz = 'datos'",
+        (protocol_id,),
+    ).fetchone()
+    if found is None:
+        raise BdError(ErrorCode.INPUT_SCHEMA, f"el protocolo {protocol_id} no está en la base")
+    data = read_json(workspace / str(found[0]), "protocolo")
+    if not isinstance(data, dict):
+        raise BdError(ErrorCode.INPUT_SCHEMA, f"el protocolo {protocol_id} no es un objeto")
+    try:
+        parse_protocol({**cast("dict[str, object]", data), "status": "frozen"})
+    except DomainError as error:
+        raise BdError(
+            ErrorCode.PROTOCOL_NOT_FROZEN,
+            f"el protocolo {protocol_id} no se puede congelar: {error.message}",
+            protocol_id,
+        ) from error
+
+
 def _ids(kind: MilestoneKind, target: str, partition: str | None) -> dict[str, str | None]:
     ids: dict[str, str | None] = dict.fromkeys(
         ("protocolo_id", "particion_id", "modelo_id", "experimento_id")
@@ -516,18 +544,25 @@ def register_milestone(  # noqa: PLR0913  (cada dato del hito es de solo palabra
         if found is None or found[0] is None:
             raise BdError(ErrorCode.INPUT_SCHEMA, f"el objeto {target} no está en la base", target)
         selection = None
+        if kind == "protocol_frozen":
+            _check_freezable(workspace, connection, target)
         if kind == "model_frozen":
-            selection = connection.execute(
-                "SELECT seleccion_id, huella_seleccion FROM aprendizaje.seleccion "
-                "WHERE modelo_ganador_id = %s",
+            found_selections = connection.execute(
+                "SELECT DISTINCT s.seleccion_id, s.huella_seleccion "
+                "FROM aprendizaje.modelos AS m "
+                "JOIN aprendizaje.modelos AS g ON g.entrenamiento_id = m.entrenamiento_id "
+                "JOIN aprendizaje.seleccion AS s ON s.modelo_ganador_id = g.modelo_id "
+                "WHERE m.modelo_id = %s",
                 (target,),
-            ).fetchone()
-            if selection is None:
+            ).fetchall()
+            if len(found_selections) != 1:
                 raise BdError(
                     ErrorCode.INPUT_SCHEMA,
-                    "el modelo no tiene una selección registrada que se pueda congelar",
+                    "el modelo (o el entrenamiento de su paquete) no tiene una sola selección "
+                    f"registrada que se pueda congelar: hay {len(found_selections)}",
                     target,
                 )
+            selection = found_selections[0]
         moment = utc_now()
         ids = _ids(kind, target, partition)
         milestone = Milestone(

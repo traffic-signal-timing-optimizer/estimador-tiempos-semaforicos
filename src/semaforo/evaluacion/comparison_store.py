@@ -178,7 +178,7 @@ def canonical_bytes(model: FrozenModel) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
-QUERIED = frozenset({"model", "xgboost"})
+QUERIED = frozenset({"model", "median", "xgboost"})
 """Las alternativas cuyo plan sale de una consulta publicada (DEV18)."""
 IDENTITY_FIELDS = (
     "experiment_id",

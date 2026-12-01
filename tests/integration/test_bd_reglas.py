@@ -207,6 +207,18 @@ def _sqlstate(action: Callable[[], object]) -> str | None:
     return None
 
 
+def _protocol_hash(world: World, protocol_id: str) -> str | None:
+    """La huella del archivo del protocolo cargado: la que congela su hito (DEV26)."""
+    found = scalar(
+        world.database,
+        "SELECT a.sha256 FROM experimento.protocolos AS p "
+        "JOIN control.artefactos AS a ON a.artefacto_id = p.artefacto_id "
+        "WHERE p.protocolo_id = %s",
+        (protocol_id,),
+    )
+    return None if found is None else str(found)
+
+
 def _milestone(world: World, hito_id: str, kind: str, **objects: object) -> dict[str, list[Row]]:
     names = (
         "protocolo_id",
@@ -220,13 +232,16 @@ def _milestone(world: World, hito_id: str, kind: str, **objects: object) -> dict
     if kind == "model_frozen":
         values.update(seleccion_id="S1", huella_seleccion=HASH)
     values.update(objects)
+    digest = values.pop("huella_objeto", None)
+    if digest is None and kind == "protocol_frozen":
+        digest = _protocol_hash(world, str(values["protocolo_id"]))
     return {
         "control.hitos": [
             _row(
                 hito_id=hito_id,
                 tipo=kind,
                 registrado_en=MOMENT + timedelta(minutes=int(hito_id[1]) + 1),
-                huella_objeto=HASH,
+                huella_objeto=digest or HASH,
                 commit_codigo=None,
                 responsable="prueba",
                 notas=None,
@@ -961,6 +976,35 @@ def test_opening_rejects_a_selection_other_than_the_frozen_one(world: World) -> 
     assert _sqlstate(lambda: insert(database, opening)) == "SM001"
 
 
+def test_the_bundle_of_the_winning_training_is_frozen_and_opens_the_test(world: World) -> None:
+    """DEV26: se congela el paquete que se usa, si es del entrenamiento que ganó la selección."""
+    database = world.database
+    rows = _model_rows(world)
+    model = rows["aprendizaje.modelos"][0]
+    rows["aprendizaje.modelos"].append({**model, "modelo_id": "B1", "huella_paquete": HASH})
+    rows["aprendizaje.entrenamientos"].append(
+        {**rows["aprendizaje.entrenamientos"][0], "entrenamiento_id": "E2"}
+    )
+    rows["aprendizaje.modelos"].append(
+        {**model, "modelo_id": "B2", "entrenamiento_id": "E2", "huella_paquete": HASH}
+    )
+    rows["evaluacion.experimentos"][0]["modelo_id"] = "B1"
+    insert(database, rows)
+    for code, kind, objects in (
+        ("H1", "protocol_frozen", {"protocolo_id": world.protocol_id}),
+        ("H2", "split_frozen", {"particion_id": "P1"}),
+    ):
+        insert(database, _milestone(world, code, kind, **objects))
+    other = _milestone(world, "H3", "model_frozen", modelo_id="B2")
+    assert _sqlstate(lambda: insert(database, other)) == "SM001"
+    insert(database, _milestone(world, "H3", "model_frozen", modelo_id="B1"))
+    insert(
+        database,
+        _milestone(world, "H4", "test_opened", experimento_id="X1", particion_id="P1"),
+    )
+    assert scalar(database, "SELECT count(*) FROM control.hitos") == 4
+
+
 def test_an_access_without_cohort_cannot_mix_a_delay_value(world: World) -> None:
     database = world.database
     no_cohort = _row(
@@ -983,9 +1027,10 @@ def test_an_access_without_cohort_cannot_mix_a_delay_value(world: World) -> None
     assert _sqlstate(lambda: insert(database, {"simulacion.resultados_acceso": [bad]})) == "23514"
 
 
-def test_a_protocol_freeze_needs_a_protocol_published_as_frozen(
+def test_a_draft_protocol_is_frozen_only_with_the_hash_of_its_file(
     world: World, tmp_path: Path
 ) -> None:
+    """DEV26: el hito congela el borrador cargado, con su huella; otra huella se rechaza."""
     workspace = tmp_path / "datos"
     folder = workspace / "derivados" / "protocolos" / "borrador"
     folder.mkdir(parents=True)
@@ -997,8 +1042,15 @@ def test_a_protocol_freeze_needs_a_protocol_published_as_frozen(
         r for r in rows["control.artefactos"] if r["artefacto_id"] != SOURCE
     ]
     insert(world.database, rows)
-    frozen_draft = _milestone(world, "H9", "protocol_frozen", protocolo_id="BORRADOR")
-    assert _sqlstate(lambda: insert(world.database, frozen_draft)) == "SM001"
+    wrong = _milestone(
+        world, "H8", "protocol_frozen", protocolo_id="BORRADOR", huella_objeto="f" * 64
+    )
+    assert _sqlstate(lambda: insert(world.database, wrong)) == "SM001"
+    insert(world.database, _milestone(world, "H9", "protocol_frozen", protocolo_id="BORRADOR"))
+    assert (
+        scalar(world.database, "SELECT count(*) FROM control.hitos WHERE protocolo_id = 'BORRADOR'")
+        == 1
+    )
 
 
 def test_evidence_cannot_be_changed_even_by_its_owner(world: World) -> None:

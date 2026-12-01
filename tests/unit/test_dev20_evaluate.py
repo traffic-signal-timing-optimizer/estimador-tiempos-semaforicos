@@ -14,6 +14,7 @@
 """
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -25,15 +26,17 @@ from comparison_tools import (
     measured,
     publish_comparison,
 )
-from search_tools import protocol
+from search_tools import FINAL_SEEDS, protocol
 from semaforo.app import evaluate_commands
 from semaforo.app.evaluate_commands import (
     CONTENT_FILE,
     canonical_bytes,
+    check_frozen,
     prepare_experiment,
     read_comparison,
 )
 from semaforo.app.evaluate_report import report_comparison
+from semaforo.bd.carga.hitos import Milestone, MilestoneKind, publish_milestone
 from semaforo.cli.main import main
 from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.dominio.split import Assignment, Split
@@ -47,6 +50,7 @@ from semaforo.evaluacion.compare_runs import PlannedRun, RunRecord, RunSetup, si
 from semaforo.evaluacion.errors import EvaluacionError
 from semaforo.evaluacion.experiment import ExperimentSpec, check_roles, read_experiment
 from semaforo.simulacion.prepare import canonical_json_sha256
+from semaforo.trazabilidad.hashing import sha256_file
 
 
 def spec_data(**changes: object) -> dict[str, Any]:
@@ -160,6 +164,15 @@ def test_xgboost_pairs_need_its_bundle() -> None:
             trainings={"model": "derivados/entrenamientos/m"},
             pairs=[["xgboost", "current_plan"]],
         )
+
+
+def test_the_median_is_compared_when_it_has_its_own_bundle() -> None:
+    read = spec(
+        bundles={"model": "derivados/paquetes/demo/m", "median": "derivados/paquetes/demo/d"},
+        trainings={"model": "derivados/entrenamientos/m", "median": "derivados/entrenamientos/d"},
+        pairs=[["model", "median"], ["model", "current_plan"]],
+    )
+    assert read.pairs[0] == ("model", "median")
 
 
 # --- QA18: el papel de cada escenario ------------------------------------------------------------
@@ -286,11 +299,102 @@ def test_the_protocol_must_be_the_one_named(tmp_path: Path) -> None:
     assert caught.value.code == ErrorCode.HASH_MISMATCH
 
 
-def test_a_final_comparison_needs_a_frozen_protocol(tmp_path: Path) -> None:
-    experiment, protocol_path = write_files(tmp_path, kind="final")
+class _Fake:
+    def __init__(self, **values: object) -> None:
+        self.__dict__.update(values)
+
+
+PACKAGE = "e" * 64
+
+
+def _final(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, ExperimentSpec, Path]:
+    """Una comparación final con su partición y su paquete simulados (sin archivos)."""
+    experiment, protocol_path = write_files(
+        tmp_path, kind="final", seeds=FINAL_SEEDS, scenarios=[scenario("T1", "G2")]
+    )
+
+    def stored_split(*_args: object) -> object:
+        return _Fake(split=SPLIT)
+
+    def stored_bundle(*_args: object) -> object:
+        return _Fake(manifest=_Fake(bundle_id="bundle-demo", package_sha256=PACKAGE))
+
+    monkeypatch.setattr(evaluate_commands, "read_split", stored_split)
+    monkeypatch.setattr(evaluate_commands, "read_bundle", stored_bundle)
+    return tmp_path / "datos", read_experiment(experiment), protocol_path
+
+
+def _freeze(workspace: Path, kind: MilestoneKind, target: str, digest: str) -> None:
+    column = {"protocol_frozen": "protocolo_id", "split_frozen": "particion_id"}.get(
+        kind, "modelo_id"
+    )
+    ids: dict[str, Any] = dict.fromkeys(
+        ("protocolo_id", "particion_id", "modelo_id", "experimento_id")
+    )
+    ids[column] = target
+    publish_milestone(
+        workspace,
+        Milestone(
+            hito_id=f"hito-{kind}",
+            tipo=kind,
+            registrado_en=datetime(2026, 11, 30, tzinfo=UTC),
+            **ids,
+            huella_objeto=digest,
+            acta="docs/actas/hito.md",
+            acta_sha256="a" * 64,
+            commit_codigo=None,
+            responsable="prueba",
+            notas=None,
+        ),
+    )
+
+
+def test_a_final_comparison_needs_a_frozen_protocol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, spec_read, protocol_path = _final(tmp_path, monkeypatch)
     with pytest.raises(EvaluacionError) as caught:
-        prepare_experiment(tmp_path / "datos", experiment, protocol_path)
+        check_frozen(workspace, spec_read, protocol_path, cast("Any", None), None)
     assert caught.value.code == ErrorCode.PROTOCOL_NOT_FROZEN
+
+
+def test_a_draft_protocol_frozen_by_milestone_lets_the_final_comparison_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEV26: el protocolo se congela por hito, con la huella de su archivo, sin tocarlo."""
+    workspace, spec_read, protocol_path = _final(tmp_path, monkeypatch)
+    _freeze(workspace, "protocol_frozen", spec_read.protocol_id, sha256_file(protocol_path))
+    _freeze(workspace, "split_frozen", SPLIT.split_id, "b" * 64)
+    _freeze(workspace, "model_frozen", "bundle-demo", PACKAGE)
+    check_frozen(workspace, spec_read, protocol_path, cast("Any", None), None)
+
+
+@pytest.mark.parametrize("missing", ["protocol_frozen", "split_frozen", "model_frozen"])
+def test_each_milestone_is_needed_with_its_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    workspace, spec_read, protocol_path = _final(tmp_path, monkeypatch)
+    hashes = {"protocol_frozen": sha256_file(protocol_path), "model_frozen": PACKAGE}
+    targets = {
+        "protocol_frozen": spec_read.protocol_id,
+        "split_frozen": SPLIT.split_id,
+        "model_frozen": "bundle-demo",
+    }
+    for kind, target in targets.items():
+        digest = hashes.get(kind, "b" * 64)
+        if kind == missing:
+            if kind == "split_frozen":
+                continue
+            digest = "f" * 64  # otra huella: el objeto cambió después del hito
+        _freeze(workspace, cast("MilestoneKind", kind), target, digest)
+    with pytest.raises(EvaluacionError) as caught:
+        check_frozen(workspace, spec_read, protocol_path, cast("Any", None), None)
+    assert caught.value.code == ErrorCode.PROTOCOL_NOT_FROZEN
+
+
+def test_a_development_comparison_needs_no_milestone(tmp_path: Path) -> None:
+    experiment, protocol_path = write_files(tmp_path)
+    check_frozen(tmp_path, read_experiment(experiment), protocol_path, cast("Any", None), None)
 
 
 # --- la bitácora ---------------------------------------------------------------------------------

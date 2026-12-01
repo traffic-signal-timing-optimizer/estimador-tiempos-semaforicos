@@ -3,9 +3,13 @@
 ``run_experiment`` lee el archivo de la comparación (``evaluacion.experiment``) y el protocolo, y:
 
 1. **Comprueba antes de simular nada:**
-   - que el protocolo es el que nombra el archivo (identificador y huella) y, si la comparación es
-     ``final``, que está congelado (``PROTOCOL_NOT_FROZEN``);
-   - las semillas, que no son de búsqueda, finalistas ni prueba final (``SPLIT_LEAKAGE``, QA18);
+   - que el protocolo es el que nombra el archivo (identificador y huella);
+   - si la comparación es ``final`` (DEV26), que el protocolo, la partición y el paquete del
+     modelo tienen su hito de congelamiento publicado con su huella (``PROTOCOL_NOT_FROZEN``). El
+     protocolo se congela por hito, sin tocar su archivo, porque todo lo hecho con él cita su
+     huella (acta 2026-11-30 de DEV26);
+   - las semillas: en desarrollo, que no son de búsqueda, finalistas ni prueba final; en una
+     final, que son exactamente las de la etapa final (``SPLIT_LEAKAGE``, QA18);
    - los escenarios: en una comparación de desarrollo, los de la partición deben ser de
      **validación**; uno de la prueba detiene todo (``SPLIT_LEAKAGE``) **antes de leer ninguna
      etiqueta**. Uno de demostración no puede estar en la partición.
@@ -50,13 +54,14 @@ from semaforo.aprendizaje.dataset_format import Dataset, read_dataset
 from semaforo.aprendizaje.model_selection import plan_key
 from semaforo.aprendizaje.split_store import read_split
 from semaforo.aprendizaje.trainings import read_any_training
+from semaforo.bd.carga.hitos import MILESTONES, Milestone, read_milestone
 from semaforo.caso.adjust_order_file import read_case_order
 from semaforo.caso.case_validation import read_case
 from semaforo.caso.json_input import read_json
 from semaforo.caso.network_map import build_network_map
 from semaforo.dominio.adjust_order import AdjustOrder
 from semaforo.dominio.case import Case
-from semaforo.dominio.errors import ErrorCode
+from semaforo.dominio.errors import DomainError, ErrorCode
 from semaforo.dominio.feasibility import PreparedCase, prepare
 from semaforo.dominio.protocol import Protocol, parse_protocol
 from semaforo.dominio.scenario import Scenario, evidence_origin
@@ -119,7 +124,7 @@ from semaforo.simulacion.environment import PROJECT_ROOT, process_environment
 from semaforo.simulacion.prepare import canonical_json_sha256
 from semaforo.simulacion.runner import find_sumo, sumo_version
 from semaforo.trazabilidad.fs import is_plain_folder, publish_files
-from semaforo.trazabilidad.hashing import sha256_bytes
+from semaforo.trazabilidad.hashing import sha256_bytes, sha256_file
 from semaforo.trazabilidad.paths import SAFE_FOLDER
 from semaforo.trazabilidad.store import utc_now
 
@@ -139,6 +144,7 @@ __all__ = [
     "StoredComparison",
     "TraceFile",
     "canonical_bytes",
+    "check_frozen",
     "free_resources",
     "memory_gate",
     "prepare_experiment",
@@ -250,13 +256,77 @@ def _protocol(spec: ExperimentSpec, protocol_path: Path) -> tuple[Protocol, str]
             "el protocolo no es el que nombra el archivo del experimento (identificador o huella)",
             "protocol",
         )
-    if spec.kind == "final" and protocol.status != "frozen":
+    return protocol, digest
+
+
+def _milestones(workspace: Path) -> list[Milestone]:
+    root = workspace / MILESTONES
+    if not is_plain_folder(root):
+        return []
+    found: list[Milestone] = []
+    for folder in sorted(root.iterdir()):
+        milestone, _ = read_milestone(workspace, f"{MILESTONES}/{folder.name}")
+        found.append(milestone)
+    return found
+
+
+def check_frozen(
+    workspace: Path,
+    spec: ExperimentSpec,
+    protocol_path: Path,
+    case: Case,
+    order: AdjustOrder | None,
+) -> None:
+    """Una comparación final solo corre con lo que compara congelado antes (DEV26; ADR07).
+
+    Exige, publicados en ``datos/derivados/hitos/``:
+
+    - ``protocol_frozen`` del protocolo, con la huella de su archivo; leído como congelado, el
+      protocolo tiene que cumplir el contrato (un principal, sin criterios pendientes);
+    - ``split_frozen`` de la partición;
+    - ``model_frozen`` del paquete del modelo, con la huella del paquete.
+
+    Raises:
+        EvaluacionError: PROTOCOL_NOT_FROZEN si falta alguno o su huella no es la de hoy.
+    """
+    if spec.kind != "final":
+        return
+    data = read_json(protocol_path, "protocolo")
+    try:
+        parse_protocol({**cast("dict[str, object]", data), "status": "frozen"})
+    except DomainError as error:
         raise _error(
             ErrorCode.PROTOCOL_NOT_FROZEN,
-            "una comparación final exige el protocolo congelado",
+            f"el protocolo no se puede congelar: {error.message}",
             "protocol",
+        ) from error
+    split_id = read_split(resolve(workspace, spec.split_folder)).split.split_id
+    bundle = read_bundle(resolve(workspace, spec.bundles["model"]), case, order).manifest
+    expected = {
+        "protocol_frozen": (spec.protocol_id, sha256_file(protocol_path)),
+        "split_frozen": (split_id, None),
+        "model_frozen": (bundle.bundle_id, bundle.package_sha256),
+    }
+    names = {
+        "protocol_frozen": "el protocolo",
+        "split_frozen": "la partición",
+        "model_frozen": "el paquete del modelo",
+    }
+    found = _milestones(workspace)
+    for kind, (target, digest) in expected.items():
+        ok = any(
+            m.tipo == kind
+            and target in {m.protocolo_id, m.particion_id, m.modelo_id}
+            and (digest is None or m.huella_objeto == digest)
+            for m in found
         )
-    return protocol, digest
+        if not ok:
+            raise _error(
+                ErrorCode.PROTOCOL_NOT_FROZEN,
+                f"una comparación final exige {names[kind]} ({target}) congelado por hito, "
+                "con su huella",
+                "protocol",
+            )
 
 
 def _check_split(workspace: Path, spec: ExperimentSpec, dataset: Dataset) -> None:
@@ -416,7 +486,7 @@ def _query_plans(
 
 def _plan(
     entry: ExperimentScenario,
-    alternative: Literal["model", "xgboost", "current_plan", "webster", "search"],
+    alternative: Literal["model", "median", "xgboost", "current_plan", "webster", "search"],
     plan_s: Mapping[str, float] | None,
     reason: str | None,
     source_id: str,
@@ -533,7 +603,7 @@ def prepare_experiment(
     spec = read_experiment(experiment_path)
     spec_sha256 = canonical_json_sha256(spec.model_dump(mode="json"))
     protocol, protocol_sha256 = _protocol(spec, protocol_path)
-    check_seeds(protocol, spec.seeds)
+    check_seeds(protocol, spec.seeds, kind=spec.kind)
     policy = _policy(spec.selection_rule)
     case_path = resolve(workspace, spec.case_file)
     case = read_case(case_path)
@@ -543,6 +613,7 @@ def prepare_experiment(
     if (dataset.case_id, dataset.case_version) != (case.case_id, case.case_version):
         raise _error(ErrorCode.HASH_MISMATCH, "el conjunto es de otro caso o versión", "dataset")
     _check_split(workspace, spec, dataset)
+    check_frozen(workspace, spec, protocol_path, case, order)
     scenarios: dict[str, Scenario] = {}
     for entry in spec.scenarios:
         scenario = read_scenario(resolve(workspace, entry.scenario_file), case)

@@ -4,8 +4,9 @@ Núcleo puro: no lee archivos ni lanza procesos. Recibe los planes de cada alter
 en cada corrida, y devuelve las tablas de la comparación. El comando ``evaluate`` (F2) arma las
 entradas y publica el resultado.
 
-1. ``check_seeds`` (QA18): las semillas de la comparación no se repiten ni coinciden con las de
-   búsqueda, finalistas o prueba final del protocolo. Si coinciden, ``SPLIT_LEAKAGE``.
+1. ``check_seeds`` (QA18): las semillas de una comparación de desarrollo no se repiten ni
+   coinciden con las de búsqueda, finalistas o prueba final del protocolo; las de la prueba final
+   (DEV26) son exactamente las de su etapa. Si no, ``SPLIT_LEAKAGE``.
 2. ``comparison_rows``: una fila por escenario, alternativa y semilla. Una alternativa que no
    aplica (Webster) queda con su motivo; una corrida que falta o falló queda así: **no se
    reemplaza** (HU12, D7).
@@ -84,12 +85,21 @@ def _error(code: ErrorCode, message: str, field: str | None = None) -> Evaluacio
 # --- 1. semillas ---------------------------------------------------------------------------------
 
 
-def check_seeds(protocol: Protocol, seeds: Sequence[int]) -> None:
-    """Las semillas de la comparación son nuevas: ni repetidas ni del protocolo (QA18, D3).
+def check_seeds(
+    protocol: Protocol,
+    seeds: Sequence[int],
+    *,
+    kind: Literal["development", "final"] = "development",
+) -> None:
+    """Las semillas de la comparación (QA18, D3 de DEV20; E3 de DEV26).
+
+    - De desarrollo: nuevas, ni repetidas ni de ninguna etapa del protocolo.
+    - Final: exactamente las de la etapa final del protocolo, sin repetir.
 
     Raises:
         EvaluacionError: INPUT_SCHEMA si no hay semillas o alguna es negativa; SPLIT_LEAKAGE si se
-            repiten o coinciden con las de búsqueda, finalistas o prueba final.
+            repiten, si una de desarrollo es de búsqueda, finalistas o prueba final, o si las de
+            una prueba final no son las de su etapa.
     """
     if not seeds or any(seed < 0 for seed in seeds):
         raise _error(ErrorCode.INPUT_SCHEMA, "hace falta al menos una semilla, ninguna negativa")
@@ -98,6 +108,15 @@ def check_seeds(protocol: Protocol, seeds: Sequence[int]) -> None:
         raise _error(
             ErrorCode.SPLIT_LEAKAGE, f"semillas repetidas en la comparación: {repeated}", "seeds"
         )
+    if kind == "final":
+        if sorted(seeds) != sorted(protocol.seeds.final):
+            raise _error(
+                ErrorCode.SPLIT_LEAKAGE,
+                "una prueba final usa exactamente las semillas de la etapa final del protocolo: "
+                f"{sorted(protocol.seeds.final)}",
+                "seeds",
+            )
+        return
     stages = {
         "búsqueda": protocol.seeds.search,
         "finalistas": protocol.seeds.finalists,

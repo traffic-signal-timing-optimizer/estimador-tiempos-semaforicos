@@ -43,7 +43,9 @@ SHA256 = r"^[a-f0-9]{64}$"
 MAX_SCENARIOS = 200
 MAX_SEEDS = 100
 MAX_EXPERIMENT_BYTES = 256 * 1024
-ModelAlternative = Literal["model", "xgboost"]
+ModelAlternative = Literal["model", "median", "xgboost"]
+"""Las alternativas que salen de un paquete: el estimador, y la mediana y XGBoost como referencias
+(E2 de DEV26: la mediana es una de las dos comparaciones principales; XGBoost, exploratorio)."""
 
 
 class ExperimentScenario(FrozenModel):
@@ -108,7 +110,7 @@ class ExperimentSpec(FrozenModel):
             raise ValueError(f"hace falta una tolerancia por métrica: {', '.join(METRICS)}")
         if any(not math.isfinite(v) or v < 0 for v in self.tolerances.values()):
             raise ValueError("las tolerancias son números finitos no negativos")
-        known = set(ALTERNATIVES) - {"median"} - ({"xgboost"} - set(self.bundles))
+        known = set(ALTERNATIVES) - ({"median", "xgboost"} - set(self.bundles))
         for first, second in self.pairs:
             if first == second or not {first, second} <= known:
                 raise ValueError(f"par no válido: {first} y {second}")

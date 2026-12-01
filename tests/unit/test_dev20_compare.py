@@ -12,7 +12,7 @@
 
 import pytest
 
-from search_tools import protocol
+from search_tools import FINAL_SEEDS, SEARCH_SEEDS, protocol
 from semaforo.dominio.errors import ErrorCode
 from semaforo.evaluacion.cohort import CohortDelay, DelaySummary
 from semaforo.evaluacion.compare import (
@@ -104,6 +104,21 @@ def test_new_seeds_pass() -> None:
 def test_a_reused_seed_stops_the_comparison(seeds: list[int]) -> None:
     with pytest.raises(EvaluacionError) as caught:
         check_seeds(protocol(), seeds)
+    assert caught.value.code == ErrorCode.SPLIT_LEAKAGE
+
+
+def test_a_final_comparison_uses_exactly_the_final_seeds() -> None:
+    check_seeds(protocol(), list(reversed(FINAL_SEEDS)), kind="final")
+
+
+@pytest.mark.parametrize(
+    "seeds",
+    [[4001], FINAL_SEEDS[:1], [*FINAL_SEEDS, 4001], [*FINAL_SEEDS, FINAL_SEEDS[0]], SEARCH_SEEDS],
+    ids=["nuevas", "solo-una", "una-de-mas", "repetida", "de-busqueda"],
+)
+def test_a_final_comparison_with_other_seeds_stops(seeds: list[int]) -> None:
+    with pytest.raises(EvaluacionError) as caught:
+        check_seeds(protocol(), seeds, kind="final")
     assert caught.value.code == ErrorCode.SPLIT_LEAKAGE
 
 

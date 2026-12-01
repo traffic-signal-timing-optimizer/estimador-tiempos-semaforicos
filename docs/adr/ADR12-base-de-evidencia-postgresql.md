@@ -90,3 +90,12 @@ QA32 a QA37 (`documentacion/matrices/pruebas.csv`). Estado en `docs/actas/2026-1
 - Arquitectura técnica: `docs/arquitectura/arquitectura-tecnica.md`
 - Arquitectura de solución: `docs/arquitectura/arquitectura-de-solucion.md`
 - Modelo de datos con todas las columnas: `docs/arquitectura/modelo-de-datos.md` y `docs/bd/diccionario.md`
+
+## Enmienda 2026-11-30: hitos de DEV26 (esquema 1.6.0-candidato)
+
+- **El hito `protocol_frozen`** exige la huella del archivo del protocolo cargado, en vez de su estado «congelado». Un borrador se congela sin cambiar su archivo.
+- **El hito `model_frozen` y la apertura** aceptan el paquete del entrenamiento que ganó la selección.
+- **La carga de una comparación final:**
+  - pone sus corridas en la etapa `final`;
+  - llena la partición y la selección del experimento, que la regla `final_completo` ya exigía.
+- **Acta:** `docs/actas/2026-11-30-dev26-f1-cadena-final.md`.

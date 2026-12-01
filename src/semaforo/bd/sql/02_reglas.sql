@@ -129,19 +129,24 @@ DECLARE
     v_fecha_seleccion timestamptz;
 BEGIN
     IF NEW.tipo = 'protocol_frozen' THEN
+        -- DEV26: el hito congela el protocolo tal como está cargado, con la huella de su archivo.
+        -- Un borrador se congela así, sin cambiar su archivo, porque lo hecho con él cita esa huella.
         IF NOT EXISTS (
-            SELECT 1 FROM experimento.protocolos
-            WHERE protocolo_id = NEW.protocolo_id AND estado = 'frozen'
+            SELECT 1 FROM experimento.protocolos AS p
+            JOIN control.artefactos AS a ON a.artefacto_id = p.artefacto_id
+            WHERE p.protocolo_id = NEW.protocolo_id AND a.sha256 = NEW.huella_objeto
         ) THEN
-            RAISE EXCEPTION 'el protocolo % no está cargado como congelado (frozen)', NEW.protocolo_id
+            RAISE EXCEPTION 'el protocolo % no está cargado con la huella del hito', NEW.protocolo_id
                 USING ERRCODE = 'SM001';
         END IF;
     ELSIF NEW.tipo = 'model_frozen' THEN
+        -- El modelo congelado es el ganador de la selección o su paquete (mismo entrenamiento).
         SELECT m.particion_id, s.protocolo_id, s.seleccion_id, s.huella_seleccion, s.decidido_en
         INTO v_particion, v_protocolo, v_seleccion, v_huella_seleccion, v_fecha_seleccion
         FROM aprendizaje.modelos AS m
-        JOIN aprendizaje.seleccion AS s ON s.modelo_ganador_id = m.modelo_id
-        WHERE m.modelo_id = NEW.modelo_id;
+        JOIN aprendizaje.modelos AS g ON g.entrenamiento_id = m.entrenamiento_id
+        JOIN aprendizaje.seleccion AS s ON s.modelo_ganador_id = g.modelo_id
+        WHERE m.modelo_id = NEW.modelo_id AND s.seleccion_id = NEW.seleccion_id;
         IF v_seleccion IS NULL OR v_seleccion IS DISTINCT FROM NEW.seleccion_id
             OR v_huella_seleccion IS DISTINCT FROM NEW.huella_seleccion
             OR NOT EXISTS (
@@ -179,10 +184,11 @@ BEGIN
                 SELECT 1 FROM control.hitos AS h
                 JOIN aprendizaje.seleccion AS s ON s.seleccion_id = h.seleccion_id
                 JOIN aprendizaje.modelos AS m ON m.modelo_id = h.modelo_id
+                JOIN aprendizaje.modelos AS g ON g.modelo_id = s.modelo_ganador_id
                 WHERE h.tipo = 'model_frozen' AND h.modelo_id = v_modelo
                     AND h.seleccion_id = v_seleccion
                     AND h.huella_seleccion = s.huella_seleccion
-                    AND s.modelo_ganador_id = v_modelo
+                    AND g.entrenamiento_id = m.entrenamiento_id
                     AND s.particion_id = v_particion AND m.particion_id = v_particion
                     AND s.protocolo_id = v_protocolo
                     AND h.registrado_en < NEW.registrado_en
