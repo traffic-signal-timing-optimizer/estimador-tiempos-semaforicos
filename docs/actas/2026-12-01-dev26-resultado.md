@@ -59,17 +59,69 @@ Escrito para: el Product Owner y el equipo técnico. Resultado de la prueba fina
   - búsqueda, 1;
   - XGBoost, 1.
 
-## 4. Conclusión para la tesis (con datos sintéticos)
+## 4. Indicadores de la tesis (I10 a I15)
 
-1. **Frente al programa actual del cruce,** el clasificador de planes reduce la demora con un intervalo que no toca cero. La ventaja típica es de unos 9 s/veh por familia, y es mayor cuando el plan vigente se satura.
+Esta sección se agregó el mismo 2026-12-01, después de la primera versión del acta (commit `e22009e`). Esa versión daba las diferencias en segundos, pero le faltaban I10, I13 e I14 y los porcentajes con que la tesis fija sus metas (TB2, Tabla 3). Las cifras salen de los mismos archivos de la prueba: nada se volvió a simular.
+
+- **Cómo se calculan:** con la fórmula de la tesis y la misma agregación de la sección 1: semillas, luego escenarios de la familia, y después familias con el mismo peso.
+- **Cómo se repiten:** con `scripts/dev26_indicadores.py`, que solo lee la comparación publicada.
+- **Dónde se ven:** I10, I13 e I14 también están en la página de resultados de la comparación, en `datos/reportes/comparaciones/caso-001/20261201T205703Z_9ad046a1/informe.html` (huella `e72a5b3a…be30ff33`).
+
+| Indicador | Meta | Resultado | ¿Cumple? |
+|---|---|---|---|
+| I10 Factibilidad de los planes | ≥ 95 % | 22 de 22 planes del modelo cumplen todas las restricciones tal como salieron, sin corregir: **100 %** | Sí |
+| I11 Reducción de la demora frente al plan vigente | ≥ 10 % | Plan vigente 65,92 s/veh; modelo 48,39 s/veh: **26,6 %** | Sí |
+| I12 Cercanía a la búsqueda | ≤ 5 % | Búsqueda 45,26 s/veh; modelo 48,39 s/veh: el modelo demora **6,9 %** más | **No** |
+| I13 Precisión de los tiempos (error medio frente a la búsqueda) | ≤ 5 s | Ciclo **11,3 s**. Verdes: Frutales norte 3,5; Frutales sur 3,3; JP este-oeste **13,5**; JP oeste-este flecha 3,5; JP oeste-este recto **13,3** | **No** (ciclo y los dos verdes de JP) |
+| I14 Ahorro de tiempo de cálculo | ≥ 100 veces | Búsqueda unos 1 384 s por escenario (estimado); modelo 0,28 s por escenario, con estimación y verificación: **unas 4 900 veces** | Sí |
+| I15 Colas y detenciones | No mayor que el plan vigente ni que Webster | Frente al plan vigente: cola **−27,8 %**, detenciones **−13,0 %**. Frente a Webster: no se puede calcular | En parte |
+
+### Detalle
+
+- **I10:** la mediana también tuvo 22 de 22 planes sin corregir. XGBoost por tramo necesitó corrección en los 22, y después de corregirlos quedaron todos válidos.
+- **I11, por familia:** la reducción va de −7,0 % a 63,3 %.
+  - Supera el 10 % en 9 de 11 familias.
+  - Queda por debajo en `P3-N095` (7,6 %) y en `P3-N100` (−7,0 %, donde el modelo demora más).
+  - El 63,3 % es de `P2-N090`, la familia en que el plan vigente se satura (sección 1).
+- **I12, por familia:**
+  - Es 0 % en las 5 familias P1 y P2, porque allí el modelo elige el mismo plan que la búsqueda en los dos escenarios.
+  - En `P4-N035` también da 0,0 %: coinciden en un escenario y, en el otro, el plan del modelo demora prácticamente lo mismo que el de la búsqueda.
+  - Queda bajo el 5 % en `P3-N070` (+2,7 %).
+  - Lo supera en `P4-N050` (+7,1 %), `P4-N100` (+8,0 %), `P3-N095` (+17,7 %) y `P3-N100` (+34,3 %).
+  - Por lo tanto, el incumplimiento viene de P3 alta y de P4 a partir del 50 %.
+- **I13:** el error grande está en el ciclo y en los dos verdes largos de JP. El modelo eligió un plan de 193 s en 18 de los 22 escenarios, y la búsqueda encontró ciclos de 121 a 202 s. Para comparar, la mediana tiene un error de ciclo de 13,2 s y XGBoost por tramo uno de 12,2 s.
+- **I14:**
+  - **La búsqueda** usó 3 564 simulaciones para los 22 escenarios. No se registró su tiempo: se estima multiplicando por el tiempo medio de una simulación de esta prueba (8,54 s), lo que da 30 448 s.
+  - **El modelo** tarda 0,28 s por escenario, que es la media de sus 22 consultas (entre 0,26 y 0,33 s) e incluye estimar el plan y verificar las restricciones.
+  - **Con la consulta más lenta,** la razón sigue siendo de unas 4 200 veces.
+  - **No incluye** el costo inicial de etiquetar el entrenamiento: 11 016 simulaciones, cuyo tiempo tampoco se registró.
+- **I15:**
+  - **Frente al plan vigente,** la cola baja de 40,4 a 29,2 veh y las detenciones de 0,79 a 0,69 por vehículo.
+  - **Familias que empeoran:**
+    - en cola, solo `P3-N100` (+2,2 %);
+    - en detenciones, `P3-N100` (+8,8 %) y `P4-N035` (+6,8 %).
+  - **Frente a Webster** no hay comparación, porque no fue aplicable en ningún escenario (sección 2). Por eso, la mitad de I15 que pide Webster queda sin evaluar.
+
+### Lectura
+
+- **Se cumple el indicador principal.** La tesis dice que el indicador principal del objetivo general es I11, acompañado de I10, y los dos se cumplen con datos sintéticos.
+- **Una ventaja de cálculo que no basta.** I12 e I13 miden la utilidad del aprendizaje automático, y ninguno de los dos se cumple. El modelo calcula muy rápido (I14), pero no se acerca lo suficiente al mejor plan encontrado.
+- **No se corrige nada después de abrir.** La prueba ya está abierta, así que estos «No» se informan tal cual, como pide la tesis cuando la meta no se alcanza. Cualquier mejora del modelo exigiría escenarios y semillas de prueba nuevos.
+
+## 5. Conclusión para la tesis (con datos sintéticos)
+
+1. **Frente al programa actual del cruce,** el clasificador de planes reduce la demora un 26,6 % (I11), con un intervalo que no toca cero. La ventaja típica es de unos 9 s/veh por familia, y es mayor cuando el plan vigente se satura. Todos sus planes cumplen las restricciones (I10).
 2. **Frente a la mediana,** no hay diferencia demostrable en conjunto. El modelo solo aporta en la demanda P4 alta, donde gana de 4 a 8 s/veh.
-3. **El modelo queda a unos 3 s/veh del mejor plan encontrado.** La brecha está en P3 alta.
-4. **Webster no sirve de referencia en este cruce con estas demandas,** porque da ciclos más cortos que los permitidos.
+3. **El modelo queda un 6,9 % por detrás del mejor plan encontrado (I12),** y su ciclo difiere en 11,3 s en promedio (I13). Las dos metas no se cumplen. La brecha está en P3 alta y en P4 desde el 50 %.
+4. **El modelo responde unas 4 900 veces más rápido que la búsqueda (I14).**
+5. **Webster no sirve de referencia en este cruce con estas demandas,** porque da ciclos más cortos que los permitidos. Por eso I15 solo se evalúa frente al plan vigente: allí colas y detenciones bajan.
 
-## 5. Lo que queda
+## 6. Lo que queda
 
 - Todo vale solo para datos sintéticos. El cierre definitivo de DEV24 y DEV25 sigue esperando la calibración y los datos reales.
 - La prueba se corrió una sola vez (E5) y no se repite.
+- El tiempo de la búsqueda no se registra al etiquetar, por eso I14 queda estimado. Registrarlo es una mejora pendiente para la prueba con datos reales.
+- Falta decidir cómo se presenta la parte de I15 que compara con Webster, si Webster no es aplicable (antes iba a revisarlo un especialista, DEC08).
 - La base vigente es 1.6.0-candidato. Siguen guardadas tres copias anteriores, que no se borran sin el OK del PO:
   - `semaforo_anterior_20261201164133`;
   - `semaforo_anterior_20261130203046`;
