@@ -237,3 +237,6 @@ tools/sumo/vigilar_sumo_baseline.json
 
 # Presentaciones y guiones para asesores: material personal, no del repositorio
 /docs/presentaciones/
+
+# Paquetes de entrega (DEV27): copias de la evidencia, no van a git
+/entregas/
