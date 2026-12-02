@@ -240,3 +240,6 @@ tools/sumo/vigilar_sumo_baseline.json
 
 # Paquetes de entrega (DEV27): copias de la evidencia, no van a git
 /entregas/
+
+# Permisos del asistente en esta computadora (rutas locales): no son parte del proyecto.
+/.claude/
