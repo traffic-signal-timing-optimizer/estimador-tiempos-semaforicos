@@ -187,6 +187,7 @@ CATALOG: tuple[Qa, ...] = (
             "tests/unit/test_process_edges.py::test_the_process_is_launched_without_a_shell",
             "tests/integration/test_prepared_run_sumo.py::test_names_with_shell_characters",
             "tests/unit/test_counts.py::test_a_counts_file_that_",
+            "tests/security/test_dev28_fronteras.py",
         ),
     ),
     Qa(

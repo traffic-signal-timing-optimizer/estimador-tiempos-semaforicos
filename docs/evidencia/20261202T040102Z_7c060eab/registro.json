@@ -1,0 +1,249 @@
+{
+  "schema_version": "1.1.0",
+  "generated_at": "2026-12-02T04:01:02+00:00",
+  "command": [
+    "python",
+    "-m",
+    "coverage",
+    "run",
+    "-m",
+    "pytest",
+    "-q",
+    "tests"
+  ],
+  "commit": "7c060eab84cb80f410b1bf4016636aad18028893",
+  "dirty": false,
+  "environment": {
+    "python": "3.12.3",
+    "sistema": "Windows 11",
+    "sumo": "1.27.1",
+    "memoria_disponible_mib": "4214",
+    "semaforo": "0.1.0",
+    "pydantic": "2.14.1",
+    "defusedxml": "0.7.1",
+    "psycopg": "3.3.8",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "xgboost": "3.4.1",
+    "pytest": "9.1.1",
+    "hypothesis": "6.170.3",
+    "coverage": "7.17.3"
+  },
+  "fixtures_files": 33,
+  "fixtures_id": "9b53e878289f7ebd0d2bc368368b722e502d62fa2b21c0148bc4f1d385fd4812",
+  "totals": {
+    "passed": 6234,
+    "failed": 0,
+    "skipped": 1,
+    "errors": 0
+  },
+  "qa": [
+    {
+      "qa_id": "QA01",
+      "kind": "Unitario",
+      "task": "DEV02",
+      "summary": "Caso válido aceptado; copias con ID repetido o referencia inexistente rechazadas con campo y motivo",
+      "key_tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA02",
+      "kind": "Unitario",
+      "task": "DEV02",
+      "summary": "Sin doble conteo de solapes; los inválidos nunca se aceptan",
+      "key_tests": 44,
+      "passed": 44,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA03",
+      "kind": "Unitario",
+      "task": "DEV04",
+      "summary": "90 autos y 10 buses en 900 s: 400 veh/h, proporciones 0.9 y 0.1, original intacto",
+      "key_tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA04",
+      "kind": "Integración",
+      "task": "DEV04",
+      "summary": "Campo ausente, duplicado, -1, clase desconocida y fecha inválida: errores identificables, ninguna aceptación silenciosa",
+      "key_tests": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA05",
+      "kind": "Unitario",
+      "task": "DEV04",
+      "summary": "Un cero conserva volumen 0 y composición nula; un faltante no se vuelve cero",
+      "key_tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA06",
+      "kind": "Unitario",
+      "task": "DEV05",
+      "summary": "Control 100/0 y observado 90/5: error absoluto 10 y 5, relativo 0.1 y nulo, cobertura exacta",
+      "key_tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA07",
+      "kind": "Integración",
+      "task": "DEV06, DEV07",
+      "summary": "`succeeded` solo si proceso y salidas son válidos; versión registrada; originales intactos",
+      "key_tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA08",
+      "kind": "Integración",
+      "task": "DEV07",
+      "summary": "Red inválida y salida truncada: `failed` con motivo, sin métricas",
+      "key_tests": 25,
+      "passed": 25,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA09",
+      "kind": "Integración",
+      "task": "DEV08",
+      "summary": "Mismas entradas y semilla: iguales dentro de tolerancia, horas fuera",
+      "key_tests": 14,
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA10",
+      "kind": "Seguridad",
+      "task": "DEV00, DEV06, DEV07",
+      "summary": "Rutas, entidades y límites bloqueados; sin shell ni comando inyectado",
+      "key_tests": 128,
+      "passed": 128,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    },
+    {
+      "qa_id": "QA31",
+      "kind": "E2E y operación",
+      "task": "DEV29, DEV30",
+      "summary": "Corrida incompleta nunca succeeded; restauración verificada y reproducible; modelo activo con vuelta atrás compatible (el ensayo completo en carpeta limpia está en el acta de DEV30)",
+      "key_tests": 60,
+      "passed": 60,
+      "failed": 0,
+      "skipped": 0,
+      "status": "cumplido",
+      "skips": [],
+      "failures": []
+    }
+  ],
+  "other_failures": [],
+  "suite_skips": [
+    {
+      "test": "tests/unit/test_job.py::test_without_process_groups_nothing_is_attached",
+      "reason": "en Windows sí hay grupo",
+      "declared": true,
+      "note": "la prueba solo aplica fuera de Windows"
+    }
+  ],
+  "undeclared_skips": [],
+  "sensitivity": null,
+  "gate": {
+    "critical_failures": 0,
+    "major_findings": 0,
+    "result": "sin fallos críticos"
+  },
+  "validation": "cumplida",
+  "coverage": {
+    "percent": 94.5,
+    "statements": 23528,
+    "covered": 22233,
+    "lowest": [
+      [
+        "semaforo/__main__.py",
+        0.0
+      ],
+      [
+        "semaforo/cli/evaluate_comandos.py",
+        46.4
+      ],
+      [
+        "semaforo/bd/instalacion.py",
+        47.2
+      ],
+      [
+        "semaforo/cli/calibrate_comandos.py",
+        60.5
+      ],
+      [
+        "semaforo/app/calibration_commands.py",
+        70.0
+      ],
+      [
+        "semaforo/cli/export_comandos.py",
+        76.5
+      ],
+      [
+        "semaforo/cli/data_comandos.py",
+        78.7
+      ],
+      [
+        "semaforo/app/doctor_probe.py",
+        81.6
+      ],
+      [
+        "semaforo/bd/temporales.py",
+        82.3
+      ],
+      [
+        "semaforo/cli/bd_comandos.py",
+        82.5
+      ]
+    ]
+  }
+}
