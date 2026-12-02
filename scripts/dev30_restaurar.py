@@ -1,7 +1,8 @@
 """DEV30: restaura el respaldo de la versión aceptada en una carpeta limpia (QA31).
 
 1. Verifica **todo** el respaldo contra ``respaldo.json`` antes de copiar: si sobra, falta o
-   cambió un archivo, no restaura nada.
+   cambió un archivo, no restaura nada. Solo admite de más los comprobantes que deja
+   ``bd probar-respaldo`` junto al ``.dump`` en ``base/``, y los informa.
 2. Clona el repositorio desde ``codigo/repositorio.bundle`` en
    ``<destino>/estimador-tiempos-semaforicos`` y deja el commit y la rama del respaldo.
 3. Copia ``datos/`` y ``entrega/`` dentro del proyecto restaurado (``datos/`` y ``entregas/``) y
@@ -19,6 +20,7 @@ Uso:
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +29,8 @@ from pathlib import Path
 
 MANIFEST = "respaldo.json"
 PROJECT = "estimador-tiempos-semaforicos"
+# ``bd probar-respaldo`` deja su comprobante junto al .dump: es lo único que puede sobrar.
+PROBE_CHECK = re.compile(r"base/[^/]+\.dump\.verificacion-\d{8}T\d{6}Z\.json")
 
 
 @dataclass(frozen=True)
@@ -74,8 +78,12 @@ def verify(backup: Path) -> Backup:
         for path in backup.rglob("*")
         if path.is_file() and path.name != MANIFEST
     }
-    if present - set(files):
-        _fail(f"sobra un archivo: {sorted(present - set(files))[0]}")
+    extra = present - set(files)
+    checks = {name for name in extra if PROBE_CHECK.fullmatch(name)}
+    for name in sorted(checks):
+        print(f"Comprobante de bd probar-respaldo agregado después del respaldo: {name}")
+    if extra - checks:
+        _fail(f"sobra un archivo: {sorted(extra - checks)[0]}")
     if set(files) - present:
         _fail(f"falta un archivo: {sorted(set(files) - present)[0]}")
     for relative, digest in sorted(files.items()):
