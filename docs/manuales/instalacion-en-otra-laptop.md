@@ -50,7 +50,7 @@ Instale **exactamente estas versiones**. Si instala otra, el proyecto puede no c
 | PostgreSQL | **17.9**, Windows x86-64 | https://www.enterprisedb.com/downloads/postgres-postgresql-downloads (instalador de EDB, versión 17.9) | `& "C:\Program Files\PostgreSQL\17\bin\pg_dump.exe" --version` |
 | SUMO (simulador de tránsito) | **1.27.1** | https://sumo.dlr.de/docs/Downloads.php (Eclipse SUMO, instalador de Windows 1.27.1) | `& "C:\Program Files (x86)\Eclipse\Sumo\bin\sumo.exe" --version` |
 
-Las librerías de Python **no se instalan a mano**: las instala `uv sync --frozen` (sección 4) con las versiones exactas de `uv.lock`:
+Las librerías de Python **no se instalan a mano**: las instala `uv sync --locked` (sección 4) con las versiones exactas de `uv.lock`:
 
 | Librería | Versión | Para qué |
 |---|---|---|
@@ -231,10 +231,11 @@ uv python find 3.12
 ### 4.2 Crear el entorno e instalar las librerías
 
 ```powershell
-uv sync --frozen
+uv sync --locked
 ```
 
-- `--frozen` instala **exactamente** las versiones de `uv.lock`, sin actualizar nada.
+- `--locked` instala **exactamente** las versiones de `uv.lock`, sin actualizar nada, y además se detiene si `uv.lock` no corresponde a `pyproject.toml`. `--frozen` no hace esa comprobación (DEV29).
+- La puerta completa (T13) vuelve a comprobar las dos cosas: que `uv.lock` coincide con `pyproject.toml` y que lo instalado coincide con `uv.lock`. Si la segunda falla después de un `git pull`, repita `uv sync --locked`.
 - Crea la carpeta `.venv` dentro del proyecto. Tarda uno o dos minutos la primera vez.
 - Termina sin mensajes de error. Si aparece `error:`, lea la línea y no siga hasta resolverla (sección 9).
 
@@ -370,7 +371,8 @@ Todas las pruebas se corren desde la carpeta raíz del proyecto.
 | **T11. Pruebas de la base** | `.venv\Scripts\pytest.exe -q -m bd` | Termina sin fallas. Requiere la sección 5 completa |
 | **T12. Pruebas con SUMO** | `.venv\Scripts\pytest.exe -q -m sumo` | Termina sin fallas. Requiere SUMO y `SUMO_HOME` |
 | **T14. Panel** | `.venv\Scripts\python.exe -m semaforo bd panel` | `Panel publicado: reportes/panel/<fecha>/index.html`, código **0**. Abra ese `index.html` con doble clic: deben verse las once páginas (las corridas de Inicio son las que tenga la base) |
-| **T13. Puerta completa** | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Termina con `Todas las verificaciones pasaron.`, código **0**. Tarda unos 11 minutos |
+| **T13. Puerta completa** | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` | Termina con `Validación: cumplida` y `Todas las verificaciones pasaron.`, código **0**. Tarda unos 26 minutos (mide también la cobertura). El registro queda en `datos
+eportes\evidencia\` |
 
 **Notas sobre estas pruebas:**
 
@@ -380,6 +382,8 @@ Todas las pruebas se corren desde la carpeta raíz del proyecto.
 - **T10 a T13** también crean bases temporales con nombre `semaforo_pruebas_*`. Ninguna prueba toca `tickers_report_db`, `trading_predict` ni otras bases del servidor.
 - **Referencia de la laptop de origen:** T10 dio 5080 pruebas pasaron en el corte inicial del manual. La puerta completa del cierre C2 dio **5434 pruebas pasaron, 1 omitida y 43/43 contratos**. Los conteos cambian si se agregan o retiran pruebas; cada corte debe terminar sin fallos.
 
+- **Prueba en destino de DEV29 (2026-12-02):** clon limpio en `D:\tmp\dev29-destino`, `uv sync --locked` en 11 s, `datos\` vacía creada a mano (T4 da 0) y T13 completa: **6 459 pasan, 5 saltos declarados, validación cumplida**, 26 minutos. Los saltos son 4 pruebas que leen `datos\` o `documentacion\`, que no viajan en git, y 1 que solo aplica fuera de Windows. Los contratos omiten la comprobación de trazabilidad por la misma razón (AVISO de `documentacion/matrices`).
+
 Cuando T1 a T13 pasen, la laptop queda **funcionando**.
 
 ---
@@ -387,7 +391,7 @@ Cuando T1 a T13 pasen, la laptop queda **funcionando**.
 ## 7. Después de la instalación
 
 - **Ejecutar el proyecto:** `README.md` documenta los comandos básicos; las operaciones de la base están en las secciones 5 y 6 de este manual y en `docs/actas/` de DEV31. Use siempre `.venv\Scripts\python.exe -m semaforo ...` desde la carpeta raíz.
-- **Actualizar el código** (caso A o B, con GitHub): `git pull` y después `uv sync --frozen`.
+- **Actualizar el código** (caso A o B, con GitHub): `git pull` y después `uv sync --locked`.
 - **Generar el panel de resultados:** `.venv\Scripts\python.exe -m semaforo bd panel`. Es una foto de la base: se abre con doble clic y se puede copiar a otra computadora. Ver `docs/panel/LEEME.md`.
 - **Respaldar la base:** `.venv\Scripts\python.exe -m semaforo bd respaldar --carpeta D:\respaldos\semaforo`. Cada respaldo sale con su ficha (`.dump` y `.dump.sha256`).
 - **Respaldos previos:** la laptop de origen tiene dos respaldos en `D:\respaldos\semaforo` (14 MB cada uno). No son necesarios para reconstruir la base (se reconstruye desde `datos\`), pero conviene copiarlos como respaldo adicional.
@@ -412,7 +416,7 @@ Las dos últimas carpetas aparecen como «sin seguimiento» en `git status` y se
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
 | `python --version` no responde o muestra otra versión | Python no quedó en el PATH | Reinstale Python 3.12.3 con la casilla «Add python.exe to PATH» (2.2) |
-| `uv sync --frozen` dice que no encuentra Python 3.12 | `.venv` apunta a un Python que ya no existe | Borre `.venv` y repita 4.2 |
+| `uv sync --locked` dice que no encuentra Python 3.12 | `.venv` apunta a un Python que ya no existe | Borre `.venv` y repita 4.2 |
 | `uv` descarga Python de internet | No se encontró Python 3.12 en el sistema | Instale Python 3.12.3 (2.2) y repita 4.1 |
 | `doctor` devuelve código 3 y dice que falta SUMO | `SUMO_HOME` no está definida | Defínala (2.5, paso 4) y reabra PowerShell |
 | `bd iniciar` dice «no hay conexión con PostgreSQL» | El servicio no está en ejecución | `Start-Service postgresql-x64-17` (como administrador) |

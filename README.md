@@ -33,12 +33,12 @@ En PowerShell, en la carpeta donde quiera el proyecto:
 ```powershell
 git clone https://github.com/traffic-signal-timing-optimizer/estimador-tiempos-semaforicos.git
 cd estimador-tiempos-semaforicos
-uv sync --frozen
+uv sync --locked
 New-Item -ItemType Directory datos
 .venv\Scripts\python.exe -m semaforo doctor
 ```
 
-- `uv sync --frozen` crea la carpeta `.venv` e instala exactamente las versiones de `uv.lock`, sin actualizar nada.
+- `uv sync --locked` crea la carpeta `.venv` e instala exactamente las versiones de `uv.lock`, sin actualizar nada, y se detiene si `uv.lock` no corresponde a `pyproject.toml`.
 - `datos` es la carpeta de trabajo. Git no la versiona porque guarda simulaciones y resultados del equipo.
 - `doctor` debe terminar con «Diagnóstico todo bien (código de salida 0)» o «con avisos». Si termina «con errores», la línea marcada `[ERROR]` dice qué falta.
 
