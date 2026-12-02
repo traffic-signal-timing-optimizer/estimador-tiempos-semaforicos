@@ -130,7 +130,14 @@ Hoy, en `datos`, **no hay modelo activo**: la consulta por defecto usa la median
 | A. Activar el clasificador de DEV26 (`20261129T182158Z_20b1473b`) | La consulta por defecto usa el modelo que ganó la prueba final. Sigue figurando como «borrador», porque solo está congelado por el hito de la prueba. Se puede volver atrás con `model rollback`, pero el anterior sería «ninguno», así que para deshacerlo habría que activar la mediana |
 | B. Dejarlo sin activar hasta tener datos reales | Nada cambia. El modelo es sintético y sin calibrar |
 
-**Mi recomendación es la B.** El modelo solo vale para datos sintéticos, y la consulta por defecto no debería dar a entender que está listo para el cruce real. El mecanismo ya quedó probado en la copia restaurada.
+**Mi recomendación era la B.** El modelo solo vale para datos sintéticos, y la consulta por defecto no debería dar a entender que está listo para el cruce real. El mecanismo ya quedó probado en la copia restaurada.
+
+**Decisión del PO (2026-12-01, hora de Lima): opción A,** para demostrar al asesor el sistema funcionando con datos sintéticos.
+
+- Activado el 2026-12-02 03:35 UTC: `bundle-xgboost-plan-86fa58fd9fc8687a`, sigue como borrador; anterior: ninguno.
+- **Consulta de prueba** `DEV30-activacion-prueba-1`, sin `--model`: aceptada con el modelo activo, ciclo de 121 s. Avisó `FUERA_DE_LO_APRENDIDO` en 3 entradas, como corresponde a esa solicitud. Carpeta `datos/derivados/consultas/caso-001/20261202T033545Z_3b38e901`.
+- **Para deshacerlo:** `model activate` con la mediana `20261129T030800Z_8d2f2caa`, que deja la consulta como antes.
+- **Validez:** solo para datos sintéticos. Antes de usarlo con datos reales hay que calibrar y congelar.
 
 ## 8. Aceptación funcional (la da el PO)
 
@@ -145,7 +152,7 @@ Hoy, en `datos`, **no hay modelo activo**: la consulta por defecto usa la median
 
 ## 9. Lo que queda
 
-- **Pendientes del PO:** la conformidad (sección 8) y la decisión del modelo activo (sección 7).
+- **Pendiente del PO:** la conformidad (sección 8). El modelo activo ya se decidió: opción A (sección 7).
 - **Sin probar:** restaurar la base real desde el `.dump` con `pg_restore`, que no se hizo para no tocar la base vigente. La base se puede regenerar desde los archivos, y el respaldo se probó en una base temporal.
 - **Para que el respaldo sobreviva a la laptop:** hay que guardar una copia fuera de ella (manual, sección 4).
 - **Carpetas en `D:\tmp`:**
