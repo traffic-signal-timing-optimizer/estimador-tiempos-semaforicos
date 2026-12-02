@@ -26,6 +26,9 @@ dev = [
     "pyright>=1.1",
     "pre-commit>=3",
     "pip-audit>=2",
+    # Cobertura de las pruebas (DEV29 F2, D4): informa huecos, no bloquea. PyPI oficial, versión
+    # exacta con huellas en uv.lock; 7.17.3 y no 7.18.0 ni 7.17.5: tenían menos de dos semanas.
+    "coverage==7.17.3",
 ]
 
 [build-system]
@@ -75,3 +78,9 @@ markers = [
     "sumo: requiere el binario de SUMO instalado (SUMO_HOME)",
     "bd: requiere PostgreSQL preparado con «bd iniciar»; sin él la prueba falla (no se salta)",
 ]
+
+[tool.coverage.run]
+# Cobertura de las pruebas (DEV29 F2): solo el paquete, con rutas relativas (el registro no lleva
+# rutas de la máquina).
+source = ["src/semaforo"]
+relative_files = true

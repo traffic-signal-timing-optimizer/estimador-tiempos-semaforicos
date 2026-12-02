@@ -1,8 +1,16 @@
-﻿# Verificaciones locales: lint, formato, tipos, pruebas y coherencia de la versión de ruff.
-# Uso: powershell -ExecutionPolicy Bypass -File scripts/check.ps1
-# Requiere el entorno creado con `uv sync` (carpeta .venv) y, desde DEV31 F3, PostgreSQL encendido
-# y preparado con `python -m semaforo bd iniciar`: sin él, las pruebas de la base fallan (no se
-# saltan).
+﻿# Verificaciones locales (DEV01; DEV29): versiones fijadas, lint, formato, tipos, pruebas con su
+# registro y cobertura, contratos y coherencia de la versión de ruff.
+# Uso: powershell -ExecutionPolicy Bypass -File scripts/check.ps1 [-Entrega]
+#   Sin -Entrega: el registro de pruebas queda solo en datos/reportes/evidencia (no versionado).
+#   Con -Entrega: exige el árbol limpio y deja además informe.md y registro.json en docs/evidencia,
+#   para guardarlos con el commit que se probó.
+# Requiere el entorno creado con `uv sync --locked` (carpeta .venv), `uv` en la ruta y, desde
+# DEV31 F3, PostgreSQL encendido y preparado con `python -m semaforo bd iniciar`: sin él, las
+# pruebas de la base fallan (no se saltan).
+# La validación falla si alguna prueba falla o si alguna se salta por un motivo no declarado en
+# tests/evidence_lib.py (DECLARED_SKIPS). Sin SUMO, sus pruebas se saltan y la validación no se
+# cumple: no se aprueba una entrega por un salto (documento 03).
+param([switch]$Entrega)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 $bin = Join-Path (Get-Location) ".venv\Scripts"
@@ -16,11 +24,15 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "Falló: $Name" }
 }
 
+Invoke-Step "uv.lock coincide con pyproject.toml" { uv lock --check }
+Invoke-Step "el entorno instalado coincide con uv.lock" { uv sync --locked --check }
 Invoke-Step "ruff check" { & "$bin\ruff.exe" check . }
 Invoke-Step "ruff format --check" { & "$bin\ruff.exe" format --check . }
 Invoke-Step "pyright" { & "$bin\pyright.exe" }
 Invoke-Step "esquema de la base: diccionario y SQL al día" { & "$bin\python.exe" -B scripts\bd_esquema.py --comprobar }
-Invoke-Step "pytest" { & "$bin\pytest.exe" -q }
+$evidence = @("--cobertura", "--estricto")
+if (-not $Entrega) { $evidence += @("--allow-dirty", "--sin-versionar") }
+Invoke-Step "pytest con registro y cobertura" { & "$bin\python.exe" -B scripts\evidencia.py @evidence }
 Invoke-Step "contratos de referencia" { & "$bin\python.exe" -B tools\contracts\validar_paquete.py | Select-String '"status"|"checks"|"omitted_checks"' }
 
 Write-Output "==> código que .gitignore oculta a git"

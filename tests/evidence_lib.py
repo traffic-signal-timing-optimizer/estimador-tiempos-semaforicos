@@ -1,4 +1,4 @@
-"""Registro de ejecución de pruebas: qué se corrió, con qué y qué resultó (DEV10 F4, D3 a D5).
+"""Registro de ejecución de pruebas: qué se corrió, con qué y qué resultó (DEV10 F4; DEV29 F2).
 
 La documentación exige que cada ejecución de pruebas conserve «comando, fecha, entorno, commit,
 fixture, resultado y log», que los fallos se clasifiquen por severidad y se vinculen a tareas, y que
@@ -8,6 +8,11 @@ registro a partir del resultado de pytest (``--junitxml``) y del catálogo ``tes
 
 Severidad (decisión D5): **crítico** = falla una prueba clave de un QA (bloquea la puerta de F1);
 **mayor** = falla otra prueba, o se salta una prueba clave sin declarar el motivo.
+
+**Validación** (DEV29 F2): «cumplida» solo si no falla ninguna prueba de toda la suite y ningún
+salto queda sin declarar; es lo que exige ``scripts/check.ps1`` («QA31 sin skips no declarados»).
+Los saltos por SUMO o PostgreSQL ausentes **no** se declaran (documento 03: no se aprueba una
+entrega por un salto).
 """
 
 import hashlib
@@ -42,8 +47,23 @@ DECLARED_SKIPS: Mapping[str, str] = {
     "el grupo de procesos es de Windows": "la prueba solo aplica en Windows",
     "en Windows sí hay grupo": "la prueba solo aplica fuera de Windows",
     "las uniones solo existen en Windows": "la prueba solo aplica en Windows",
+    "no está en esta copia": (
+        "datos/ y documentacion/ no se versionan; la prueba corre en la copia de trabajo del "
+        "proyecto, no en un clon recién instalado"
+    ),
 }
-PACKAGES = ("semaforo", "pydantic", "defusedxml", "pytest", "hypothesis")
+PACKAGES = (
+    "semaforo",
+    "pydantic",
+    "defusedxml",
+    "psycopg",
+    "numpy",
+    "scipy",
+    "xgboost",
+    "pytest",
+    "hypothesis",
+    "coverage",
+)
 
 
 class Result(FrozenModel):
@@ -96,8 +116,17 @@ class Gate(FrozenModel):
     result: Literal["sin fallos críticos", "con fallos críticos"]
 
 
+class CoverageSummary(FrozenModel):
+    """Cobertura de ``src/semaforo`` medida en el mismo proceso de pytest (informa, no bloquea)."""
+
+    percent: float
+    statements: int
+    covered: int
+    lowest: list[tuple[str, float]]
+
+
 class EvidenceReport(FrozenModel):
-    schema_version: Literal["1.0.0"] = "1.0.0"
+    schema_version: Literal["1.0.0", "1.1.0"] = "1.1.0"
     generated_at: str
     command: list[str]
     commit: str
@@ -112,6 +141,8 @@ class EvidenceReport(FrozenModel):
     undeclared_skips: list[SkipRecord]
     sensitivity: dict[str, int] | None
     gate: Gate
+    validation: Literal["cumplida", "no cumplida"] = "no cumplida"
+    coverage: CoverageSummary | None = None
 
 
 # --- lectura de pytest ------------------------------------------------------------------------
@@ -177,6 +208,7 @@ def classify(  # noqa: PLR0913  (cada dato es un campo distinto del registro)
     fixtures: tuple[int, str],
     sensitivity: dict[str, int] | None,
     catalog: Sequence[Qa] = CATALOG,
+    coverage: CoverageSummary | None = None,
 ) -> EvidenceReport:
     """Arma el registro: resultado por QA, fallos con severidad y tarea, y la puerta de F1."""
     outcomes: list[QaOutcome] = []
@@ -240,6 +272,7 @@ def classify(  # noqa: PLR0913  (cada dato es un campo distinto del registro)
     undeclared = [skip for skip in suite_skips if not skip.declared]
     critical = sum(len(qa.failures) for qa in outcomes)
     major = len(others) + len(undeclared)
+    clean = not any(r.outcome in ("failed", "error") for r in results) and not undeclared
     return EvidenceReport(
         generated_at=generated_at,
         command=command,
@@ -264,6 +297,8 @@ def classify(  # noqa: PLR0913  (cada dato es un campo distinto del registro)
             major_findings=major,
             result="con fallos críticos" if critical else "sin fallos críticos",
         ),
+        validation="cumplida" if clean else "no cumplida",
+        coverage=coverage,
     )
 
 
@@ -323,9 +358,10 @@ def digest_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def command_text() -> list[str]:
+def command_text(*, coverage: bool = False) -> list[str]:
     """El comando equivalente, sin la ruta del intérprete."""
-    return ["python", "-m", "pytest", "-q", "tests"]
+    prefix = ["python", "-m", "coverage", "run", "-m"] if coverage else ["python", "-m"]
+    return [*prefix, "pytest", "-q", "tests"]
 
 
 def python_executable() -> str:
@@ -340,11 +376,14 @@ def render_markdown(report: EvidenceReport) -> str:
     lines = [
         f"# Registro de ejecución de pruebas: {report.generated_at}",
         "",
-        "Written for: el Product Owner y el equipo, para revisar el resultado de QA01 a QA10.",
+        "Escrito para: el Product Owner y el equipo, para revisar el resultado de la suite y de "
+        "los casos QA del catálogo.",
         "",
         "> Este registro es evidencia. **No completa las tablas de resultados del Sprint 1:** "
         "eso lo hace el Product Owner a partir de este registro.",
         "",
+        f"- **Validación:** {report.validation} (ninguna prueba falla y ningún salto queda sin "
+        "declarar)",
         f"- **Resultado de la puerta:** {report.gate.result} "
         f"({report.gate.critical_failures} críticos, {report.gate.major_findings} mayores)",
         f"- **Commit:** `{report.commit}`" + (" (con cambios sin guardar)" if report.dirty else ""),
@@ -391,6 +430,20 @@ def render_markdown(report: EvidenceReport) -> str:
     if report.undeclared_skips:
         lines += ["", "## Saltos sin declarar (mayor)", ""]
         lines += [f"- `{s.test}`: {s.reason}" for s in report.undeclared_skips]
+    lines += ["", "## Cobertura", ""]
+    if report.coverage is None:
+        lines.append("No se midió en esta corrida.")
+    else:
+        c = report.coverage
+        lines += [
+            f"{c.percent:.1f} % de las líneas de `src/semaforo` ({c.covered} de {c.statements}). "
+            "Informa huecos, no bloquea. No cuenta lo que corre en procesos aparte (la línea de "
+            "comandos lanzada como programa ni SUMO).",
+            "",
+            "| Módulo con menos cobertura | % |",
+            "|---|---|",
+            *[f"| `{name}` | {percent:.1f} |" for name, percent in c.lowest],
+        ]
     lines += ["", "## Ensayo de sensibilidad", ""]
     if report.sensitivity is None:
         lines.append("No se ejecutó en esta corrida.")

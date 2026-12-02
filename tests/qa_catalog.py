@@ -1,4 +1,4 @@
-"""Catálogo ejecutable de QA01 a QA10: qué pruebas demuestran cada resultado esperado (DEV10).
+"""Catálogo ejecutable de QA01 a QA10 y QA31: qué pruebas demuestran cada resultado (DEV10, DEV29).
 
 Cada entrada es ``"ruta/del/archivo.py"`` (todas sus pruebas) o ``"ruta/del/archivo.py::prefijo"``
 (las pruebas cuyo nombre empieza con ese prefijo). Son las pruebas **clave**: las que afirman el
@@ -187,6 +187,21 @@ CATALOG: tuple[Qa, ...] = (
             "tests/unit/test_process_edges.py::test_the_process_is_launched_without_a_shell",
             "tests/integration/test_prepared_run_sumo.py::test_names_with_shell_characters",
             "tests/unit/test_counts.py::test_a_counts_file_that_",
+        ),
+    ),
+    Qa(
+        "QA31",
+        "E2E y operación",
+        "DEV29, DEV30",
+        "Corrida incompleta nunca succeeded; restauración verificada y reproducible; modelo "
+        "activo con vuelta atrás compatible (el ensayo completo en carpeta limpia está en el "
+        "acta de DEV30)",
+        (
+            "tests/unit/test_interrupted.py",
+            "tests/unit/test_dev21_modelo_activo.py",
+            "tests/unit/test_dev30_restaurar.py",
+            "tests/integration/test_bd_respaldos.py",
+            "tests/unit/test_dev29_p8_espera.py",
         ),
     ),
 )

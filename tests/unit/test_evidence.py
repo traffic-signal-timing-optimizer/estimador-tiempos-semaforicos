@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from evidence_lib import (
+    CoverageSummary,
     EvidenceReport,
     Result,
     classify,
@@ -101,7 +102,8 @@ def test_a_junit_file_with_a_dtd_is_refused(tmp_path: Path) -> None:
 
 def test_when_every_key_test_passes_every_case_is_met_and_the_gate_is_clean() -> None:
     report = build(key_results())
-    assert [q.status for q in report.qa] == ["cumplido"] * 10
+    assert [q.status for q in report.qa] == ["cumplido"] * len(CATALOG)
+    assert report.validation == "cumplida"
     assert report.gate.result == "sin fallos críticos"
     assert (report.gate.critical_failures, report.gate.major_findings) == (0, 0)
 
@@ -307,3 +309,59 @@ def test_the_report_labels_the_gate_result() -> None:
     assert "- **Resultado de la puerta:** sin fallos críticos" in render_markdown(
         build(key_results())
     )
+
+
+# --- validación y cobertura (DEV29 F2) --------------------------------------------------------
+
+
+def test_a_failure_outside_the_key_tests_leaves_the_validation_not_met() -> None:
+    extra = Result(file="tests/unit/test_otro.py", name="test_algo", outcome="failed", message="x")
+    report = build([*key_results(), extra])
+    assert report.gate.result == "sin fallos críticos"
+    assert report.validation == "no cumplida"
+
+
+def test_an_undeclared_skip_anywhere_leaves_the_validation_not_met() -> None:
+    extra = Result(
+        file="tests/unit/test_otro.py",
+        name="test_sumo",
+        outcome="skipped",
+        message="SUMO no está instalado (SUMO_HOME)",
+    )
+    report = build([*key_results(), extra])
+    assert report.validation == "no cumplida"
+    assert [s.test for s in report.undeclared_skips] == ["tests/unit/test_otro.py::test_sumo"]
+
+
+def test_a_skip_because_the_working_data_is_not_in_the_copy_is_declared() -> None:
+    extra = Result(
+        file="tests/unit/test_otro.py",
+        name="test_datos",
+        outcome="skipped",
+        message="datos/ no está en esta copia del proyecto",
+    )
+    report = build([*key_results(), extra])
+    assert report.validation == "cumplida"
+    assert report.suite_skips[0].declared
+
+
+def test_the_coverage_is_reported_without_deciding_the_validation() -> None:
+    coverage = CoverageSummary(
+        percent=81.25, statements=1600, covered=1300, lowest=[("semaforo/x.py", 12.5)]
+    )
+    report = classify(
+        key_results(),
+        generated_at="2026-12-02T00:00:00+00:00",
+        command=["python", "-m", "coverage", "run", "-m", "pytest"],
+        commit="a" * 40,
+        dirty=False,
+        environment={"python": "3.12"},
+        fixtures=(3, "f" * 64),
+        sensitivity=None,
+        coverage=coverage,
+    )
+    text = render_markdown(report)
+    assert report.validation == "cumplida"
+    assert "81.2 % de las líneas de `src/semaforo` (1300 de 1600)" in text
+    assert "| `semaforo/x.py` | 12.5 |" in text
+    assert "No se midió en esta corrida." in render_markdown(build(key_results()))
