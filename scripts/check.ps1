@@ -25,7 +25,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
 }
 
 Invoke-Step "uv.lock coincide con pyproject.toml" { uv lock --check }
-Invoke-Step "el entorno instalado coincide con uv.lock" { uv sync --locked --check }
+Invoke-Step "el entorno instalado coincide con uv.lock (si falla: uv sync --locked)" { uv sync --locked --check }
 Invoke-Step "ruff check" { & "$bin\ruff.exe" check . }
 Invoke-Step "ruff format --check" { & "$bin\ruff.exe" format --check . }
 Invoke-Step "pyright" { & "$bin\pyright.exe" }
