@@ -148,14 +148,16 @@ Hoy, en `datos`, **no hay modelo activo**: la consulta por defecto usa la median
 | Restauración en carpeta limpia, reproducible | Hecho: equivalencia de consultas, corridas y base |
 | Corrida incompleta nunca `succeeded` | Hecho |
 | Modelo activo que cambia de una sola vez, con vuelta atrás compatible | Hecho en la copia. La vuelta atrás incompatible está cubierta por las pruebas |
-| Acta de aceptación funcional | **Falta la conformidad del PO.** Esta acta deja todo listo para darla |
+| Acta de aceptación funcional | **Dada por el PO el 2026-12-01** (hora de Lima): «doy aprobación al cierre de DEV30» |
+
+**DEV30 queda cerrada.**
 
 ## 9. Lo que queda
 
-- **Pendiente del PO:** la conformidad (sección 8). El modelo activo ya se decidió: opción A (sección 7).
+- **Decisiones del PO, ya tomadas:** la conformidad (sección 8) y el modelo activo, opción A (sección 7).
 - **Sin probar:** restaurar la base real desde el `.dump` con `pg_restore`, que no se hizo para no tocar la base vigente. La base se puede regenerar desde los archivos, y el respaldo se probó en una base temporal.
 - **Para que el respaldo sobreviva a la laptop:** hay que guardar una copia fuera de ella (manual, sección 4).
 - **Carpetas en `D:\tmp`:**
-  - `D:\tmp\dev30-limpia`, la copia restaurada de unos 2 GB, queda para que el PO pueda revisarla. Se puede borrar con su OK;
+  - `D:\tmp\dev30-limpia`, la copia restaurada de unos 2 GB: **borrada con el OK del PO** al cerrar DEV30. El respaldo de `D:\respaldos\semaforo` no se tocó;
   - `D:\tmp\dev30-solicitudes` tiene las tres solicitudes de prueba.
 - **Validez:** todo vale para datos sintéticos.
