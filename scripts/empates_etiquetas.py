@@ -37,7 +37,6 @@ from pathlib import Path
 
 import numpy as np
 import xgboost as xgb
-from scipy.stats import t as student
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dev25_m1_margen import (
@@ -54,6 +53,7 @@ from dev25_m1_margen import (
 TIE_S = 2.0
 VALIDATION_MARGIN_S = 0.5
 NEIGHBOUR_POINTS = 5
+T_975 = {7: 2.365, 8: 2.306, 10: 2.228, 33: 2.035}  # t de Student al 95 %, por grados de libertad
 PARAMS = {
     "max_depth": 2,
     "eta": 0.1,
@@ -155,7 +155,7 @@ def describe(name: str, rows: list[Scenario], picks: dict[str, str], base: dict[
     mean = st.mean(means)
     half = 0.0
     if len(means) > 1 and st.stdev(means) > 0:
-        half = float(student.ppf(0.975, len(means) - 1)) * st.stdev(means) / len(means) ** 0.5
+        half = T_975[len(means) - 1] * st.stdev(means) / len(means) ** 0.5
     collapses = sum(s.collapsed(picks[s.scenario_id]) for s in rows)
     changed = sum(picks[k] != base[k] for k in picks)
     top, times = Counter(picks.values()).most_common(1)[0]
