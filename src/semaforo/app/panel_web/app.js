@@ -601,7 +601,7 @@
     const technical = Boolean(state.planAcceso || state.semillaAcceso);
     return head('Comparación con el plan actual', '¿Cuánto espera un vehículo con el plan de hoy y con el plan que eligió la búsqueda?')
       + syntheticNotice(data)
-      + notice('<b>Cómo leer esta página:</b> son promedios de simulaciones, sin prueba estadística. La comparación que decide la tesis es la evaluación final, que todavía no se hace.')
+      + notice(`<b>Cómo leer esta página:</b> son promedios de simulaciones, sin prueba estadística. ${finalOpened(data) ? 'La comparación que decide la tesis está en la página «Evaluación final».' : 'La comparación que decide la tesis es la evaluación final, que todavía no se hace.'}`)
       + comparisonSummary(data, main)
       + rest.map((c) => `<details><summary>Otra búsqueda: <span class="id">${esc(c.busqueda_id)}</span>${chose(c) ? '' : ' (no eligió plan)'}</summary>${comparisonSummary(data, c)}</details>`).join('')
       + `<details${technical ? ' open' : ''}><summary>Más detalle para revisión técnica</summary>${greensTable(data, main)}${accessSection(data, main, state)}</details>`;
@@ -703,6 +703,7 @@
   // en su propia página, nunca en «Evaluación final» (H1 y D2 de DEV21 F0).
   const isFinal = (i) => i.tipo === 'final';
   const isPractice = (i) => i.tipo === 'development';
+  const finalOpened = (data) => list(data.indicadores).some(isFinal);
 
   const METRIC_WORDS = { delay: 'demora', queue: 'cola', stops: 'detenciones' };
   const metricName = (m) => String(m == null ? '—' : m).replace(/\b(delay|queue|stops)\b/g, (w) => METRIC_WORDS[w]);
@@ -719,7 +720,8 @@
   function pagePractica(data) {
     const all = list(data.indicadores).filter(isPractice);
     const intro = head('Comparación de práctica (no es la prueba final)', 'El estimador frente al plan actual, Webster y la búsqueda, con escenarios de desarrollo que ya sirvieron para elegir el modelo.');
-    const warning = notice('<b>Esto no es la prueba final.</b> Son escenarios de desarrollo y datos sintéticos: sirven para comprobar la herramienta de comparación, no para responder la pregunta de la tesis. La respuesta llega con la prueba final, que sigue cerrada.', true);
+    const answer = finalOpened(data) ? 'La respuesta está en la página «Evaluación final».' : 'La respuesta llega con la prueba final, que sigue cerrada.';
+    const warning = notice(`<b>Esto no es la prueba final.</b> Son escenarios de desarrollo y datos sintéticos: sirven para comprobar la herramienta de comparación, no para responder la pregunta de la tesis. ${answer}`, true);
     if (!all.length) return intro + warning + empty('Todavía no hay comparaciones de práctica', 'Aparecerán cuando se publique y se cargue una comparación de desarrollo (evaluate run).');
     const latest = latestPerCode(all);
     const codes = Object.keys(latest).sort();
@@ -751,17 +753,32 @@
     if (!indicators.length) {
       return intro + empty('Reservada: sin resultados visibles', 'La prueba final se abre una sola vez, con un acta, cuando el modelo ya esté congelado. Hasta entonces esta página no muestra ninguna cifra, plan ni corrida de esa prueba. La propia base de datos se lo impide al panel.', 'reservada') + hitosTable(hitos);
     }
-    return intro + table([
+    // Tres grupos: el total (la respuesta), el error de los tiempos (I13, por ciclo y verde) y el
+    // desglose por acceso, plegado. Lo que no es una diferencia ni un error queda en el desglose.
+    const isError = (i) => String(i.metrica || '').startsWith('error');
+    const totals = indicators.filter((i) => i.alcance === 'total');
+    const errors = indicators.filter((i) => i.alcance !== 'total' && isError(i));
+    const others = indicators.filter((i) => i.alcance !== 'total' && !isError(i));
+    const experiments = [...new Set(indicators.map((i) => i.codigo || i.experimento_id))];
+    const columns = (where) => [
       ['Indicador', (i) => esc(i.indicador)],
-      ['Métrica', (i) => esc(i.metrica)],
-      ['Comparación', (i) => esc(`${i.alternativa_a || ''} frente a ${i.alternativa_b || ''}`)],
-      ['Alcance', (i) => esc(i.alcance)],
+      ['Métrica', (i) => esc(metricName(i.metrica))],
+      ['Comparación', (i) => esc(`${word(i.alternativa_a)} frente a ${word(i.alternativa_b)}`)],
+      ...(where ? [[where, (i) => `<span class="id">${esc(i.alcance)}</span>`]] : []),
       ['Valor', (i) => num(i.valor, 3), true],
       ['Unidad', (i) => esc(i.unidad)],
       ['Intervalo', (i) => (i.ic_inferior != null ? `${num(i.ic_inferior, 3)} a ${num(i.ic_superior, 3)} (${num(100 * i.ic_nivel, 0)} %)` : '—'), true],
       ['n', (i) => int(i.denominador), true],
       ['Faltantes', (i) => int(i.faltantes), true]
-    ], indicators) + hitosTable(hitos);
+    ];
+    return intro
+      + syntheticNotice(data)
+      + notice(`<b>La prueba final ya se abrió.</b> Experimento <span class="id">${esc(experiments.join(', '))}</span>. Una diferencia negativa significa que la primera alternativa tiene menos demora, cola o detenciones que la segunda (mejor). Un valor «—» con todos sus pares faltantes es una alternativa que no aplica. La factibilidad (I10) y el costo de cálculo (I14) están en el informe de la comparación y en el acta del resultado.`)
+      + `<h2 class="sec">Resultado en el total <small>(${esc(totals.length)})</small></h2>`
+      + table(columns(''), totals)
+      + (errors.length ? `<h2 class="sec">Error de los tiempos frente a la búsqueda <small>(${esc(errors.length)})</small></h2><p class="cap">Cuántos segundos se aleja, en promedio, el ciclo o cada verde del plan de la búsqueda de referencia.</p>${table(columns('Tiempo'), errors)}` : '')
+      + (others.length ? `<details><summary>Desglose por acceso (${esc(others.length)})</summary>${table(columns('Acceso'), others)}</details>` : '')
+      + hitosTable(hitos);
   }
 
   function pageEvidencia(data) {

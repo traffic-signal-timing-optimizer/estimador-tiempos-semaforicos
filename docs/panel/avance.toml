@@ -9,7 +9,7 @@
 corto = "Estimador de tiempos semafóricos"
 titulo = "Estimador de tiempos semafóricos"
 objetivo = "Un modelo supervisado, entrenado fuera de línea, que propone el ciclo y los verdes de una intersección a partir de su demanda, y que se compara en SUMO con el plan actual, con Webster y con una búsqueda de referencia."
-alcance = "Se evalúan la demora, las colas, las detenciones, la precisión, la factibilidad de los tiempos propuestos y el costo de calcularlos. Hoy el trabajo va en la etapa de simulación con demanda sintética: se está construyendo y comprobando el procedimiento antes de entrenar el modelo."
+alcance = "Se evalúan la demora, las colas, las detenciones, la precisión, la factibilidad de los tiempos propuestos y el costo de calcularlos. Con demanda sintética ya se entrenó el modelo, se eligió y se hizo la prueba final (DEV26): 17,5 s/veh menos de demora que el plan actual. Falta repetirlo con aforos reales y SUMO calibrado (DEV22 y DEV23)."
 
 # Cómo se llama cada acceso: la red de SUMO solo tiene identificadores. Sentido comprobado con la
 # geometría de la red (dirección de cada calle y nombre de la avenida en osm.net.xml.gz).
@@ -193,29 +193,37 @@ acta = "docs/actas/2026-11-21-dev21-f5-cierre.md"
 [[fase]]
 id = "DEV22 a DEV23"
 titulo = "Aforos reales y calibración de SUMO"
-sirve_para = "Pasar de demanda supuesta a demanda medida en el cruce."
-estado = "pendiente"
+sirve_para = "Pasar de demanda supuesta a demanda medida en el cruce. Herramientas hechas y probadas sin datos reales: planillas, lectura y calidad de aforos, inventario de videos (DEV22 F1) y procedimiento de calibración con ensayo sintético (DEV23 F1 a F3; tau se informa como rango). Espera los conteos de los videos: el PO decidió seguir con datos sintéticos."
+estado = "en_curso"
+fecha = "2026-11-23"
+acta = "docs/actas/2026-11-22-dev23-ensayo-sin-saturar.md"
 
 [[fase]]
 id = "DEV24 a DEV25"
 titulo = "Corpus principal y selección del estimador"
-sirve_para = "Datos definitivos y elección del modelo, antes de congelarlo."
-estado = "pendiente"
+sirve_para = "112 escenarios del 35 % al 100 % de la demanda, etiquetados por búsqueda en SUMO con las motos al centro (M1). Se compararon la mediana, XGBoost por tramo y un clasificador que elige un plan entero (ADR13): ganó el clasificador, por precisión con la demora empatada. Cierre provisional: el definitivo espera la calibración con datos reales."
+estado = "en_curso"
+fecha = "2026-11-29"
+acta = "docs/actas/2026-11-29-dev25-m1-opcion-a-resultado.md"
 
 [[fase]]
 id = "DEV26"
 titulo = "Prueba final"
-sirve_para = "La evaluación que decide la tesis. Se abre una sola vez."
-estado = "pendiente"
+sirve_para = "La evaluación que decide la tesis, abierta una sola vez con datos sintéticos: 22 escenarios nunca vistos, 1 027 simulaciones. El clasificador demora 17,5 s/veh menos que el plan actual (26,6 %, I11 cumple) y todos sus planes son factibles (I10). Empata con la mediana salvo con Los Frutales reforzado (P4), donde gana de 4 a 8 s/veh; queda 6,9 % detrás de la búsqueda (I12 no cumple) y su ciclo difiere 11,3 s (I13 no cumple); responde unas 4 900 veces más rápido (I14). Webster no aplica."
+estado = "hecho"
+fecha = "2026-12-01"
+acta = "docs/actas/2026-12-01-dev26-resultado.md"
 
 [[fase]]
 id = "DEV27 a DEV30"
 titulo = "Reproducir, proteger y documentar"
-sirve_para = "Evidencia reproducible, validación y manual de operación."
-estado = "pendiente"
+sirve_para = "DEV27: la prueba final se repitió igual (66 de 66 consultas, 1 027 de 1 027 corridas) y se armó la entrega sin videos. DEV28: protecciones contra archivos y entradas peligrosas, con una guardia sobre todo el código. DEV29: un solo comando valida todo, probado en una carpeta nueva y repetible (versión v0.1.0). DEV30: manual de operación, respaldo y restauración probada. Actas: 2026-12-01-dev27-reproducir-y-exportar, 2026-12-02-dev28-proteger-archivos-y-procesos, 2026-12-01-dev30-operacion-y-restauracion."
+estado = "hecho"
+fecha = "2026-12-02"
+acta = "docs/actas/2026-12-02-dev29-validacion-y-empaquetado.md"
 
 # Notas que el panel muestra en una página (texto plano; el panel lo escapa al mostrarlo).
 [[nota]]
 pagina = "simulaciones"
-texto = "Este panel muestra la definición del protocolo tal como está guardada en la base: la del borrador de DEV14, que dice «cohorte completa o nada». La búsqueda de planes del piloto aplicó después la regla C (DEC06): las corridas en que algún vehículo no terminó cuentan con lo que ya acumularon, que es un mínimo de su demora real, y se clasifican según sus atascos, choques y vehículos sin terminar. La base no guarda esa regla en el protocolo; el acta la describe."
-acta = "docs/actas/2026-11-09-dec06-regla-c.md"
+texto = "El protocolo de la base es CASO001_DEV24_M1 y su definición ya incluye la regla C (DEC06): las corridas en que algún vehículo no terminó cuentan con lo que ya acumularon, que es un mínimo de su demora real, y se clasifican según sus atascos, choques y vehículos sin terminar. Figura como «borrador» porque se congeló con el hito protocol_frozen del 2026-12-01 (página Evaluación final), sin cambiar su archivo: cambiarlo habría cambiado su huella, que citan todas sus corridas (DEV26 F1)."
+acta = "docs/actas/2026-11-30-dev26-f1-cadena-final.md"

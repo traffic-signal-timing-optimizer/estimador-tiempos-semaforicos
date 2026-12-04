@@ -615,6 +615,32 @@ def test_practice_results_never_appear_as_the_final_evaluation(tmp_path: Path) -
 
 
 @needs_node
+def test_an_opened_final_test_is_shown_in_plain_words_and_the_other_pages_point_to_it(
+    tmp_path: Path,
+) -> None:
+    """Con la prueba final abierta: el total primero, el error de los tiempos aparte, el desglose
+    por acceso plegado, y ninguna página dice ya que la prueba sigue cerrada."""
+    world = _world()
+    final = {**practice("FINAL-01", "20261201T000000Z_aaaaaaaa", -17.5), "tipo": "final"}
+    error = {**final, "metrica": "error absoluto medio, antes de corregir", "alcance": "ciclo"}
+    error.update(alternativa_b="search", valor=11.3, unidad="s")
+    access = {**final, "alcance": "acceso-1", "valor": -3.0}
+    world["indicadores"] = [final, error, access]
+    pages = _render(tmp_path, world)
+    page = pages["evaluacion"]
+    assert "Reservada" not in page and "La prueba final ya se abrió" in page
+    assert "Resultado en el total" in page and "Estimador frente a Plan actual" in page
+    assert "diferencia de demora" in page and "delay" not in page
+    assert (
+        "Error de los tiempos frente a la búsqueda" in page
+        and "Estimador frente a Búsqueda" in page
+    )
+    assert page.index("Resultado en el total") < page.index("<details><summary>Desglose por acceso")
+    assert "sigue cerrada" not in pages["practica"]
+    assert "todavía no se hace" not in pages["comparacion"]
+
+
+@needs_node
 def test_practice_page_without_results_says_so(tmp_path: Path) -> None:
     page = _render(tmp_path, _world())["practica"]
     assert "Esto no es la prueba final" in page
