@@ -35,3 +35,40 @@ Vale la pena un modelo nuevo solo si cumple todo:
 **Me detengo** si un escenario tiene problemas de evidencia. Si más del 5 % de los planes colapsa al azar (en 1 o 2 de sus 3 semillas) o algún escenario queda sin etiqueta, se informa al PO antes de sacar conclusiones.
 
 **Cumplir no reemplaza al modelo activo.** El hueco se conoció por una prueba ya abierta, así que un modelo nuevo necesita una prueba final nueva, con escenarios y semillas sin usar. Esa es una decisión aparte del PO.
+
+## 4. Resultado
+
+**No se cambia el modelo.** Se cumplen dos de los cuatro criterios.
+
+| Criterio | Ampliado menos hoy (s/veh) | ¿Cumple? |
+|---|---|---|
+| 1. Familias nuevas (6) | −3,83 (−9,14 a +1,48) | **No:** el intervalo incluye el cero |
+| 2. Familias de antes (34) | +2,62 (−3,21 a +8,44) | **No:** pasa de +0,5 |
+| 3. Validación (11) | 0,00: elige los mismos planes | Sí |
+| 4. Más colapsos | 0 en los tres grupos | Sí |
+
+**Los ejemplos nuevos enseñan algo donde faltaban:**
+
+- El modelo de hoy elige el plan de 193 s en los 12 escenarios nuevos y pierde 5,3 s/veh frente al mejor plan. El ampliado pierde 1,5.
+- La ganancia está del 96 % para arriba: en los 6 escenarios del 96, 97 y 99 % el ampliado elige el de 187 s y baja entre 3,0 y 14,0 s/veh.
+- Entre el 91 y el 94 % no hay ganancia: un escenario mejora 4,1 s, otro empeora 4,9 y cuatro quedan igual.
+
+**Pero el modelo ampliado se vuelve riesgoso en otro lado:**
+
+- El error está en una sola familia, la punta de la mañana al 100 % (`P2-N100`). Cuando se la deja afuera, el ampliado elige el plan de 172 s y cada vehículo espera de 93 a 101 s más. El modelo de hoy, en la misma situación, elige bien.
+- Con los 68 ejemplos completos esa familia sí está en el entrenamiento, así que no es seguro que el error aparezca en uso. Muestra que, en demandas altas sin un ejemplo parecido, el clasificador puede elegir un plan muy malo.
+- Sin esa familia, las otras 33 darían −0,24 s/veh. Este cálculo se hizo después de ver el resultado: **sirve para entender, no para aprobar.**
+
+## 5. Calidad del etiquetado
+
+- 12 de 12 escenarios con plan de referencia y ningún problema de evidencia. Fueron 1,6 h de simulación, más la verificación de cada escenario.
+- **Colapsos al azar: 38 de 492 planes (7,7 %), por encima del 5 % fijado.** En los escenarios anteriores del 90 % para arriba (sin la prueba) fue 3,7 %.
+- **Efecto en las etiquetas:** en un solo escenario (`P3-N091-V01`) se descartó por azar un plan que, sin la semilla colapsada, iguala al mejor (46,2 s/veh los dos). No cambia la conclusión.
+- **Ruido de las 3 semillas:** en ese mismo escenario, la etiqueta (193 s) da 52,8 s/veh con las 3 semillas de búsqueda y 46,2 con las 13 finales. La comparación usa las 3 semillas porque son las únicas que tienen todos los planes.
+
+## 6. Qué queda
+
+- El modelo activo, la base y la demostración no cambiaron. Los 12 escenarios quedan en `datos/ampliacion-p3/`, sin cargar en la base.
+- **Si el PO quiere seguir,** lo que falta son ejemplos de demanda alta en los otros patrones, sobre todo la punta de la mañana, además de estos 12. Después harían falta otra comparación con criterios fijados antes y una prueba final nueva.
+
+Salida completa: `datos/reportes/ampliacion-p3/resultado.txt` (fuera de git). `resultado-b54ca29.txt` es la primera corrida; la única diferencia es la lista de escenarios que cambian de plan.

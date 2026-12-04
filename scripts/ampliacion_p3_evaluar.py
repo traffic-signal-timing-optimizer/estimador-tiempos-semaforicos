@@ -96,6 +96,20 @@ def compare(
     return mean, mean + half, collapses[1] - collapses[0]
 
 
+def show_changes(
+    rows: list[Scenario], today: Picks, wider: Picks, cycles: dict[str, float]
+) -> None:
+    """Los escenarios en que cambia el plan (se agregó después del resultado; no decide)."""
+    for s in sorted(rows, key=lambda s: s.scenario_id):
+        a, b = today[s.scenario_id], wider[s.scenario_id]
+        if a != b:
+            print(
+                f"      cambia {s.scenario_id}: mejor {cycles[s.winner]:.0f} | "
+                f"hoy {cycles[a]:.0f} ({excess(s, a):+.1f}) | "
+                f"ampliado {cycles[b]:.0f} ({excess(s, b):+.1f})"
+            )
+
+
 def main() -> int:
     known = load_scenarios(EVIDENCE)
     width = read_json(DATASET / "conjunto.json")["vector_inputs"]
@@ -140,6 +154,7 @@ def main() -> int:
     main_group = compare("1. Familias nuevas", new, today_new, wider_new)
     compare("   Familias nuevas, sin usar las cercanas (no decide)", new, today_new, strict_new)
     old_group = compare("2. Familias de antes", old, today_old, wider_old)
+    show_changes(old, today_old, wider_old, cycles)
     val_group = compare("3. Validación", val, pick(old, val), pick([*old, *new], val))
     checks = {
         "1 intervalo entero bajo cero en las nuevas": main_group[1] < 0,
