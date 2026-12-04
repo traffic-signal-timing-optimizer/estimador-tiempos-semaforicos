@@ -297,7 +297,11 @@ $panel = (Get-ChildItem "datos\reportes\panel" | Sort-Object Name | Select-Objec
 Start-Process "$panel\index.html"
 ```
 
-Muéstralo solo si el asesor quiere ver de dónde salen los datos. La página «Avance» resume las fases del proyecto con sus actas.
+Muéstralo solo si el asesor quiere ver de dónde salen los datos.
+
+- **Inicio:** qué se investiga y el avance de cada fase, con su acta.
+- **Evaluación final:** el resultado de la prueba final, con las mismas cifras del paso 6, y los cuatro hitos de congelamiento.
+- **Evidencia:** dirá «Esta comprobación es de otra versión de la base». Es cierto: la comprobación completa de la base (`bd evidencia`) es del 10 de noviembre, porque con más de 20 000 simulaciones tarda demasiado. La verificación de huellas (`bd verificar`) sí se hizo el 2 de diciembre: 42 076 archivos revisados, ninguno cambió. Consta en `docs\auditorias\2026-12-02-auditoria-demo-datos-sinteticos.md`.
 
 ## 6. Resumen para la diapositiva o la pizarra
 

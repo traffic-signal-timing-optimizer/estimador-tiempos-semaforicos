@@ -104,3 +104,19 @@ El panel (`bd panel`) es la página pensada para el asesor o el jurado.
 | 2. Actualizar el panel o decidir no mostrarlo (A3) | PO decide; Claude hace | ~1 h |
 | 3. Pasar la rama a `main` o compartir el enlace de `v0.1.0` (A4) | PO decide | minutos |
 | 4. Ensayo completo de la demo, una vez antes de la reunión | PO | ~30 min |
+
+## 6. Seguimiento (2026-12-03)
+
+El PO pidió rehacer el manual y actualizar el panel. A4 (rama `main`) quedó sin decidir.
+
+- **A1 y A2, hechos.**
+  - El manual nuevo usa la carpeta `datos\demo-asesor-dev26`, con el modelo de DEV26 activado con `model activate`.
+  - Las solicitudes son 4 escenarios de la prueba final, más la imposible. Así, cada plan pedido en vivo tiene su resultado simulado: el modelo iguala al mejor plan del simulador en los cuatro.
+  - Cuenta con honestidad que el plan se repite y cuándo cambia.
+  - Sus comandos se ejecutaron tal como están escritos, también los de rearmar la carpeta desde cero, que dio las mismas solicitudes y los mismos planes.
+- **A3, hecho con un límite.**
+  - Avance al día: DEV22 a DEV25 en curso, y DEV26 a DEV30 hechas.
+  - Nota del protocolo corregida: la base guarda `CASO001_DEV24_M1`, con la regla C.
+  - Dos textos fijos del programa del panel decían que la prueba final «todavía no se hace»; ahora dependen de los datos. La página «Evaluación final» muestra el total en palabras comunes, el error de los tiempos aparte y el desglose por acceso plegado. Commit `9a93ac4`, con una prueba nueva.
+  - **Límite:** la página «Evidencia» sigue diciendo que la comprobación es de otra versión. `bd evidencia` no escala con 20 939 corridas (acta de cierre de DEV21, sección 5) y no se corrió.
+- **Hallazgo nuevo:** el archivo de datos del panel pesa unos 328 MB, contra 100 MB el 21 de noviembre. Chrome lo abre en unos 5 segundos, así que no impide usarlo.
